@@ -70,14 +70,16 @@ cdef class SOLPSLineEmitter(PlasmaModel):
 
     cpdef Spectrum emission(self, Point3D point, Vector3D direction, Spectrum spectrum):
 
-        cdef double ne, ni, te, radiance
+        cdef double radiance
 
         # cache data on first run
         if self._lineshape is None:
             self._populate_cache()
 
         # add emission line to spectrum
-        radiance = RECIP_4_PI * self._power_density(point.x, point.y, point.z)
+        radiance = RECIP_4_PI * self._power_density.evaluate(point.x, point.y, point.z)
+        if radiance <= 0.0:
+            return spectrum
         return self._lineshape.add_line(radiance, point, direction, spectrum)
 
     cdef int _populate_cache(self) except -1:
