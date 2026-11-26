@@ -19,6 +19,7 @@
 # under the Licence.
 
 cimport numpy as np
+from raysect.core.math.point cimport Point2D
 from raysect.core.math.vector cimport Vector3D
 from raysect.core.math.function.float.function2d.interpolate.common cimport MeshKDTree2D
 from cherab.core.math.function cimport Function2D, VectorFunction2D
@@ -31,6 +32,7 @@ cdef class SOLPSFunction2D(Function2D):
         np.ndarray _grid_data, _triangle_to_grid_map
         np.int32_t[:,::1] _triangle_to_grid_map_mv
         double[:,::1] _grid_data_mv
+        Point2D _point
 
     cdef double evaluate(self, double x, double y) except? -1e999
 
@@ -41,6 +43,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         np.ndarray _grid_vectors, _triangle_to_grid_map
         np.int32_t[:,::1] _triangle_to_grid_map_mv
         double[:,:,::1] _grid_vectors_mv
+        Point2D _point
 
     cdef Vector3D evaluate(self, double x, double y)
 

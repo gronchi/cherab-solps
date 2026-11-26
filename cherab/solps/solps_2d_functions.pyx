@@ -23,7 +23,7 @@ cimport numpy as np
 
 from raysect.core.math.function.float.function2d.interpolate.common cimport MeshKDTree2D
 from raysect.core.math.vector cimport Vector3D, new_vector3d
-from raysect.core.math.point cimport new_point2d
+from raysect.core.math.point cimport Point2D, new_point2d
 
 from cherab.core.math.function cimport Function2D, VectorFunction2D
 cimport cython
@@ -50,6 +50,7 @@ cdef class SOLPSFunction2D(Function2D):
 
         self._grid_data_mv = self._grid_data
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
+        self._point = new_point2d(0.0, 0.0)
 
     def __getstate__(self):
         return self._grid_data, self._triangle_to_grid_map, self._kdtree
@@ -58,6 +59,7 @@ cdef class SOLPSFunction2D(Function2D):
         self._grid_data, self._triangle_to_grid_map, self._kdtree = state
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
         self._grid_data_mv = self._grid_data
+        self._point = new_point2d(0.0, 0.0)
 
     def __reduce__(self):
         return self.__new__, (self.__class__, ), self.__getstate__()
@@ -94,6 +96,7 @@ cdef class SOLPSFunction2D(Function2D):
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_data_mv = m._grid_data
+        m._point = new_point2d(0.0, 0.0)
 
         return m
 
@@ -104,10 +107,23 @@ cdef class SOLPSFunction2D(Function2D):
 
         cdef:
             np.int32_t triangle_id, ix, iy
+            MeshKDTree2D kdtree = self._kdtree
+            Point2D pt
 
-        if self._kdtree.is_contained(new_point2d(x, y)):
+        if kdtree._cache_available and x == kdtree._cached_x and y == kdtree._cached_y:
+            if not kdtree._cached_result:
+                return 0.0
+            triangle_id = kdtree.triangle_id
+            ix = self._triangle_to_grid_map_mv[triangle_id, 0]
+            iy = self._triangle_to_grid_map_mv[triangle_id, 1]
+            return self._grid_data_mv[ix, iy]
 
-            triangle_id = self._kdtree.triangle_id
+        pt = self._point
+        pt.x = x
+        pt.y = y
+        if kdtree.is_contained(pt):
+
+            triangle_id = kdtree.triangle_id
             ix = self._triangle_to_grid_map_mv[triangle_id, 0]
             iy = self._triangle_to_grid_map_mv[triangle_id, 1]
             return self._grid_data_mv[ix, iy]
@@ -134,6 +150,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         self._triangle_to_grid_map = triangle_to_grid_map
         self._grid_vectors_mv = self._grid_vectors
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
+        self._point = new_point2d(0.0, 0.0)
 
     def __getstate__(self):
         return self._grid_vectors, self._triangle_to_grid_map, self._kdtree
@@ -142,6 +159,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         self._grid_vectors, self._triangle_to_grid_map, self._kdtree = state
         self._grid_vectors_mv = self._grid_vectors
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
+        self._point = new_point2d(0.0, 0.0)
 
     def __reduce__(self):
         return self.__new__, (self.__class__, ), self.__getstate__()
@@ -178,6 +196,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_vectors_mv = m._grid_vectors
+        m._point = new_point2d(0.0, 0.0)
 
         return m
 
@@ -189,10 +208,26 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         cdef:
             np.int32_t triangle_id, ix, iy
             double vx, vy, vz
+            MeshKDTree2D kdtree = self._kdtree
+            Point2D pt
 
-        if self._kdtree.is_contained(new_point2d(x, y)):
+        if kdtree._cache_available and x == kdtree._cached_x and y == kdtree._cached_y:
+            if not kdtree._cached_result:
+                return new_vector3d(0, 0, 0)
+            triangle_id = kdtree.triangle_id
+            ix = self._triangle_to_grid_map_mv[triangle_id, 0]
+            iy = self._triangle_to_grid_map_mv[triangle_id, 1]
+            vx = self._grid_vectors_mv[0, ix, iy]
+            vy = self._grid_vectors_mv[1, ix, iy]
+            vz = self._grid_vectors_mv[2, ix, iy]
+            return new_vector3d(vx, vy, vz)
 
-            triangle_id = self._kdtree.triangle_id
+        pt = self._point
+        pt.x = x
+        pt.y = y
+        if kdtree.is_contained(pt):
+
+            triangle_id = kdtree.triangle_id
             ix = self._triangle_to_grid_map_mv[triangle_id, 0]
             iy = self._triangle_to_grid_map_mv[triangle_id, 1]
             vx = self._grid_vectors_mv[0, ix, iy]
