@@ -50,6 +50,10 @@ cdef class SOLPSFunction2D(Function2D):
 
         self._grid_data_mv = self._grid_data
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
+        self._cell_ids = np.ascontiguousarray(
+            triangle_to_grid_map[:, 0] * grid_data.shape[1] + triangle_to_grid_map[:, 1],
+            dtype=np.int32,
+        )
         self._point = new_point2d(0.0, 0.0)
 
     def __getstate__(self):
@@ -59,6 +63,10 @@ cdef class SOLPSFunction2D(Function2D):
         self._grid_data, self._triangle_to_grid_map, self._kdtree = state
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
         self._grid_data_mv = self._grid_data
+        self._cell_ids = np.ascontiguousarray(
+            self._triangle_to_grid_map[:, 0] * self._grid_data.shape[1] + self._triangle_to_grid_map[:, 1],
+            dtype=np.int32,
+        )
         self._point = new_point2d(0.0, 0.0)
 
     def __reduce__(self):
@@ -96,9 +104,32 @@ cdef class SOLPSFunction2D(Function2D):
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_data_mv = m._grid_data
+        if m._grid_data.shape[1] == instance._grid_data.shape[1]:
+            m._cell_ids = instance._cell_ids
+        else:
+            m._cell_ids = np.ascontiguousarray(
+                m._triangle_to_grid_map[:, 0] * m._grid_data.shape[1] + m._triangle_to_grid_map[:, 1],
+                dtype=np.int32,
+            )
         m._point = new_point2d(0.0, 0.0)
 
         return m
+
+    @property
+    def _mesh_kdtree(self):
+        return self._kdtree
+
+    @property
+    def _zero_outside_kdtree(self):
+        return True
+
+    @property
+    def _is_piecewise_constant_on_kdtree(self):
+        return True
+
+    @property
+    def _mesh_cell_map(self):
+        return self._cell_ids
 
     @cython.boundscheck(False)
     @cython.wraparound(False)
@@ -108,7 +139,6 @@ cdef class SOLPSFunction2D(Function2D):
         cdef:
             np.int32_t triangle_id, ix, iy
             MeshKDTree2D kdtree = self._kdtree
-            Point2D pt
 
         if kdtree._cache_available and x == kdtree._cached_x and y == kdtree._cached_y:
             if not kdtree._cached_result:
@@ -118,11 +148,7 @@ cdef class SOLPSFunction2D(Function2D):
             iy = self._triangle_to_grid_map_mv[triangle_id, 1]
             return self._grid_data_mv[ix, iy]
 
-        pt = self._point
-        pt.x = x
-        pt.y = y
-        if kdtree.is_contained(pt):
-
+        if kdtree.is_contained_xy(x, y):
             triangle_id = kdtree.triangle_id
             ix = self._triangle_to_grid_map_mv[triangle_id, 0]
             iy = self._triangle_to_grid_map_mv[triangle_id, 1]
@@ -209,7 +235,6 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
             np.int32_t triangle_id, ix, iy
             double vx, vy, vz
             MeshKDTree2D kdtree = self._kdtree
-            Point2D pt
 
         if kdtree._cache_available and x == kdtree._cached_x and y == kdtree._cached_y:
             if not kdtree._cached_result:
@@ -222,11 +247,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
             vz = self._grid_vectors_mv[2, ix, iy]
             return new_vector3d(vx, vy, vz)
 
-        pt = self._point
-        pt.x = x
-        pt.y = y
-        if kdtree.is_contained(pt):
-
+        if kdtree.is_contained_xy(x, y):
             triangle_id = kdtree.triangle_id
             ix = self._triangle_to_grid_map_mv[triangle_id, 0]
             iy = self._triangle_to_grid_map_mv[triangle_id, 1]
