@@ -24,7 +24,7 @@ from raysect.optical.observer import PinholeCamera, PowerPipeline2D
 from raysect.optical.material import AbsorbingSurface
 from raysect.primitive import Cylinder
 
-from cherab.core.gpu import MetalEngine, is_metal_available
+from cherab.core.gpu import GPUEngine, is_gpu_available
 from cherab.core.model import TotalRadiatedPower
 from cherab.openadas import OpenADAS
 from cherab.generomak.machine import load_first_wall
@@ -70,8 +70,8 @@ camera.fov = 75
 # The TotalRadiatedPower model is not spectrally resolved. So use a monochromatic
 # pipeline to image the plasma.
 
-if is_metal_available():
-    camera.render_engine = MetalEngine()
+if is_gpu_available():
+    camera.render_engine = GPUEngine()
 camera.pixel_samples = 200 
 camera.pipelines = [PowerPipeline2D()]
 camera.spectral_bins = 1

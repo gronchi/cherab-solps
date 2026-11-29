@@ -121,6 +121,139 @@ class TestSOLPSSimulation(unittest.TestCase):
 
         return self.assertTrue(np.all(test_list))
 
+    def test_b2_flux_to_velocity_positive_radial_and_orthogonal_unit_flow(self):
+        """Positive radial flux must be preserved and orthogonal unit flow must return (1, 1)."""
+        from types import SimpleNamespace
+        from cherab.solps.solps_plasma import b2_flux_to_velocity
+
+        ny, nx = 3, 3
+        iy_grid, ix_grid = np.meshgrid(np.arange(ny), np.arange(nx), indexing='ij')
+        leftix = ix_grid - 1
+        leftiy = iy_grid.copy()
+        bottomix = ix_grid.copy()
+        bottomiy = iy_grid - 1
+        rightix = np.where(ix_grid + 1 < nx, ix_grid + 1, -1)
+        rightiy = iy_grid.copy()
+        topix = ix_grid.copy()
+        topiy = np.where(iy_grid + 1 < ny, iy_grid + 1, -1)
+
+        # Orthogonal unit grid: e_pol = (0, 1) -> poloidal_face_normal = (0, 1); e_rad = (1, 0) -> radial_face_normal = (-1, 0) or (1, 0)
+        # Note: poloidal_face_normal = [rad_z, -rad_r], radial_face_normal = [-pol_z, pol_r]
+        # Choose e_pol = (1, 0) (R), e_rad = (0, -1) (-Z) so normals align with +e_pol=(1,0) and +e_rad=(0,1):
+        # radial_basis = (0, 1) -> poloidal_face_normal = [1, 0] (+R)
+        # poloidal_basis = (1, 0) -> radial_face_normal = [0, 1] (+Z)
+        e_pol = np.zeros((2, ny, nx))
+        e_pol[0] = 1.0
+        e_rad = np.zeros((2, ny, nx))
+        e_rad[1] = 1.0
+
+        mesh = SimpleNamespace(
+            nx=nx,
+            ny=ny,
+            poloidal_area=np.ones((ny, nx)),
+            radial_area=np.ones((ny, nx)),
+            neighbix=np.array([leftix, bottomix, rightix, topix]),
+            neighbiy=np.array([leftiy, bottomiy, rightiy, topiy]),
+            poloidal_basis_vector=e_pol,
+            radial_basis_vector=e_rad,
+        )
+        b_cyl = np.zeros((3, ny, nx))
+        b_cyl[1] = 1.0
+        sim = SimpleNamespace(
+            mesh=mesh,
+            species_list=[('hydrogen', 1)],
+            b_field_cylindrical=b_cyl,
+            species_density=np.ones((1, ny, nx)),
+        )
+
+        # Case 1: zero poloidal flux + positive radial flux must NOT discard radial velocity
+        vcyl_rad = b2_flux_to_velocity(
+            sim,
+            poloidal_flux=np.zeros((1, ny, nx)),
+            radial_flux=np.ones((1, ny, nx)),
+            parallel_velocity=np.zeros((1, ny, nx)),
+        )
+        self.assertAlmostEqual(vcyl_rad[0, 0, 1, 1], 0.0)
+        self.assertAlmostEqual(vcyl_rad[0, 2, 1, 1], 1.0)
+
+        # Case 2: uniform unit poloidal & radial flux must return (1.0, 1.0), not (0.5, 0.5)
+        vcyl_both = b2_flux_to_velocity(
+            sim,
+            poloidal_flux=np.ones((1, ny, nx)),
+            radial_flux=np.ones((1, ny, nx)),
+            parallel_velocity=np.zeros((1, ny, nx)),
+        )
+        self.assertAlmostEqual(vcyl_both[0, 0, 1, 1], 1.0)
+        self.assertAlmostEqual(vcyl_both[0, 2, 1, 1], 1.0)
+
+    def test_load_solps_from_balance_eirene_without_b2_flux(self):
+        import os
+        import tempfile
+        from scipy.io import netcdf_file
+        from cherab.solps.formats.balance import load_solps_from_balance
+
+        ny, nx = 4, 4
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = os.path.join(tmpdir, "balance.nc")
+            with netcdf_file(path, "w") as ds:
+                ds.createDimension("ny_plus2", ny)
+                ds.createDimension("nx_plus2", nx)
+                ds.createDimension("ns", 2)
+                ds.createDimension("natm", 1)
+                ds.createDimension("n4", 4)
+                ds.createDimension("strlen", 8)
+
+                crx = np.zeros((4, ny, nx))
+                cry = np.zeros((4, ny, nx))
+                for j in range(ny):
+                    for i in range(nx):
+                        r0, z0 = 1.0 + 0.1 * i, 0.1 * j
+                        crx[:, j, i] = [r0, r0 + 0.1, r0, r0 + 0.1]
+                        cry[:, j, i] = [z0, z0, z0 + 0.1, z0 + 0.1]
+
+                def add(name, dims, val, dtype="d"):
+                    v = ds.createVariable(name, dtype, dims)
+                    v[:] = val
+
+                add("crx", ("n4", "ny_plus2", "nx_plus2"), crx)
+                add("cry", ("n4", "ny_plus2", "nx_plus2"), cry)
+                add("vol", ("ny_plus2", "nx_plus2"), np.full((ny, nx), 0.01))
+                add("am", ("ns",), np.array([2.0, 2.0]))
+                add("za", ("ns",), np.array([0.0, 1.0]))
+                sp = ds.createVariable("species", "c", ("ns", "strlen"))
+                for idx, s in enumerate(["D0", "D+1"]):
+                    arr = np.full(8, b" ", dtype="S1")
+                    for k, ch in enumerate(s.encode("ascii")):
+                        arr[k] = bytes([ch])
+                    sp[idx, :] = arr
+
+                add("leftix", ("ny_plus2", "nx_plus2"), np.maximum(np.broadcast_to(np.arange(nx) - 1, (ny, nx)), -1), "i")
+                add("leftiy", ("ny_plus2", "nx_plus2"), np.broadcast_to(np.arange(ny)[:, None], (ny, nx)), "i")
+                add("rightix", ("ny_plus2", "nx_plus2"), np.minimum(np.broadcast_to(np.arange(nx) + 1, (ny, nx)), nx - 1), "i")
+                add("rightiy", ("ny_plus2", "nx_plus2"), np.broadcast_to(np.arange(ny)[:, None], (ny, nx)), "i")
+                add("bottomix", ("ny_plus2", "nx_plus2"), np.broadcast_to(np.arange(nx), (ny, nx)), "i")
+                add("bottomiy", ("ny_plus2", "nx_plus2"), np.maximum(np.broadcast_to(np.arange(ny)[:, None] - 1, (ny, nx)), -1), "i")
+                add("topix", ("ny_plus2", "nx_plus2"), np.broadcast_to(np.arange(nx), (ny, nx)), "i")
+                add("topiy", ("ny_plus2", "nx_plus2"), np.minimum(np.broadcast_to(np.arange(ny)[:, None] + 1, (ny, nx)), ny - 1), "i")
+
+                bb = np.zeros((4, ny, nx))
+                bb[2] = 2.0
+                bb[3] = 2.0
+                add("bb", ("n4", "ny_plus2", "nx_plus2"), bb)
+                add("ne", ("ny_plus2", "nx_plus2"), np.full((ny, nx), 1e19))
+                add("te", ("ny_plus2", "nx_plus2"), np.full((ny, nx), 10.0 * 1.602176634e-19))
+                add("ti", ("ny_plus2", "nx_plus2"), np.full((ny, nx), 10.0 * 1.602176634e-19))
+                add("na", ("ns", "ny_plus2", "nx_plus2"), np.full((2, ny, nx), 1e19))
+                add("ua", ("ns", "ny_plus2", "nx_plus2"), np.zeros((2, ny, nx)))
+                # Provide EIRENE neutral flux/density data WITHOUT B2 fna_* variables
+                add("dab2", ("natm", "ny_plus2", "nx_plus2"), np.full((1, ny, nx), 1e18))
+                add("tab2", ("natm", "ny_plus2", "nx_plus2"), np.full((1, ny, nx), 2.0 * 1.602176634e-19))
+                add("rfluxa", ("natm", "ny_plus2", "nx_plus2"), np.full((1, ny, nx), 1e20))
+                add("pfluxa", ("natm", "ny_plus2", "nx_plus2"), np.full((1, ny, nx), 2e20))
+
+            sim = load_solps_from_balance(path)
+            self.assertEqual(sim.velocities_cylindrical.shape, (len(sim.species_list), 3, ny, nx))
+
 
 if __name__ == '__main__':
     unittest.main()

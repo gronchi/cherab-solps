@@ -34,9 +34,9 @@ cdef class SOLPSFunction2D(Function2D):
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_data not None):
 
         # use numpy arrays to store data internally
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
-        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32)
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
+        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
 
         # Attention!!! Do not copy grid_data! Attribute self._grid_data must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.
@@ -161,9 +161,9 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_vectors not None):
 
         # use numpy arrays to store data internally
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
-        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32)
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
+        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
 
         # Attention!!! Do not copy grid_vectors! Attribute self._grid_vectors must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.

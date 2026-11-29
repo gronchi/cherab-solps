@@ -27,9 +27,10 @@ from cherab.core.math.function cimport Function2D, VectorFunction2D
 
 cdef class SOLPSFunction2D(Function2D):
 
+    cdef readonly np.ndarray _grid_data
     cdef:
         MeshKDTree2D _kdtree
-        np.ndarray _grid_data, _triangle_to_grid_map, _cell_ids
+        np.ndarray _triangle_to_grid_map, _cell_ids
         np.int32_t[:,::1] _triangle_to_grid_map_mv
         double[:,::1] _grid_data_mv
         Point2D _point

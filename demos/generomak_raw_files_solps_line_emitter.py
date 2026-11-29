@@ -32,7 +32,7 @@ from raysect.core.math import Point3D, Vector3D, rotate_z, translate, rotate_bas
 from raysect.optical import World, Spectrum
 from raysect.optical.observer import SpectralRadiancePipeline0D, FibreOptic
 
-from cherab.core.gpu import MetalEngine, is_metal_available
+from cherab.core.gpu import GPUEngine, is_gpu_available
 from cherab.core.model import ExcitationLine, RecombinationLine
 from cherab.core.atomic import Line, hydrogen
 from cherab.openadas import OpenADAS
@@ -136,8 +136,8 @@ group.connect_pipelines((SpectralRadiancePipeline0D, ), ({'name': 'SpectralPipel
 group.min_wavelength = 655.5
 group.max_wavelength = 656.9
 group.spectral_bins = 256
-if is_metal_available():
-    group.render_engine = MetalEngine()
+if is_gpu_available():
+    group.render_engine = GPUEngine()
 
 plt.ion()
 # Plotting the projection of sight lines on the poloidal plane.

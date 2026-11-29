@@ -3,8 +3,8 @@ requires = [
     "scikit-build-core",
     "cython~=3.1.0",
     "numpy>=2.0",
-    "raysect==0.9.1.*",
-    "cherab==1.6.*",
+    "raysect @ git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations",
+    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/raytracing-optimizations",
 ]
 build-backend="scikit_build_core.build"
 
@@ -12,8 +12,8 @@ build-backend="scikit_build_core.build"
 name = "cherab-solps"
 version = "1.4.0"
 dependencies = [
-    "raysect == 0.9.1.*",
-    "cherab == 1.6.*",
+    "raysect @ git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations",
+    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/raytracing-optimizations",
     "numpy>=2.0",
     "matplotlib",
     "scipy",
@@ -29,6 +29,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Natural Language :: English",
     "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
     "Programming Language :: Cython",
     "Programming Language :: Python :: 3",
     "Topic :: Scientific/Engineering :: Physics",

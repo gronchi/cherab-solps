@@ -1,5 +1,5 @@
 scikit-build-core
 numpy>=2.0
-cherab==1.6.*
-raysect==0.9.1.*
+raysect @ git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations
+cherab @ git+https://github.com/gronchi/cherab-core.git@feature/raytracing-optimizations
 cython~=3.1.0
