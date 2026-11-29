@@ -25,13 +25,14 @@ from cherab.core.model.lineshape cimport LineShapeModel
 
 cdef class SOLPSLineEmitter(PlasmaModel):
 
-    cdef:
+    cdef readonly:
         Line _line
         double _wavelength
         Species _target_species
         LineShapeModel _lineshape
         Function3D _power_density
-        
+
+    cdef:
         object _lineshape_class, _lineshape_args, _lineshape_kwargs
 
-    cdef int _populate_cache(self) except -1
+    cpdef int _populate_cache(self) except -1

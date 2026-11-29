@@ -82,7 +82,7 @@ cdef class SOLPSLineEmitter(PlasmaModel):
             return spectrum
         return self._lineshape.add_line(radiance, point, direction, spectrum)
 
-    cdef int _populate_cache(self) except -1:
+    cpdef int _populate_cache(self) except -1:
 
         # sanity checks
         if self._plasma is None:
