@@ -29,6 +29,20 @@ from cherab.core.math.function cimport Function2D, VectorFunction2D
 cimport cython
 
 
+cdef void _validate_grid_bounds(np.ndarray triangle_to_grid_map, int ny, int nx) except *:
+    if triangle_to_grid_map.shape[0] == 0:
+        return
+    if (
+        int(triangle_to_grid_map[:, 0].min()) < 0
+        or int(triangle_to_grid_map[:, 1].min()) < 0
+        or int(triangle_to_grid_map[:, 0].max()) >= ny
+        or int(triangle_to_grid_map[:, 1].max()) >= nx
+    ):
+        raise ValueError(
+            "grid data shape ({}, {}) is incompatible with triangle_to_grid_map indices.".format(ny, nx)
+        )
+
+
 cdef class SOLPSFunction2D(Function2D):
 
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_data not None):
@@ -44,8 +58,11 @@ cdef class SOLPSFunction2D(Function2D):
         # build kdtree
         self._kdtree = MeshKDTree2D(vertex_coords, triangles)
 
-        # populate internal attributes
-        self._grid_data = grid_data
+        # populate internal attributes (zero-copy when already C-contiguous float64)
+        self._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)
+        if self._grid_data.ndim != 2:
+            raise ValueError("grid_data must be a 2D array.")
+        _validate_grid_bounds(triangle_to_grid_map, self._grid_data.shape[0], self._grid_data.shape[1])
         self._triangle_to_grid_map = triangle_to_grid_map
 
         self._grid_data_mv = self._grid_data
@@ -100,7 +117,10 @@ cdef class SOLPSFunction2D(Function2D):
         if grid_data is None:
             m._grid_data = instance._grid_data
         else:
-            m._grid_data = grid_data
+            m._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)
+            if m._grid_data.ndim != 2:
+                raise ValueError("grid_data must be a 2D array.")
+            _validate_grid_bounds(m._triangle_to_grid_map, m._grid_data.shape[0], m._grid_data.shape[1])
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_data_mv = m._grid_data
@@ -171,8 +191,11 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         # build kdtree
         self._kdtree = MeshKDTree2D(vertex_coords, triangles)
 
-        # populate internal attributes
-        self._grid_vectors = grid_vectors
+        # populate internal attributes (zero-copy when already C-contiguous float64)
+        self._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)
+        if self._grid_vectors.ndim != 3 or self._grid_vectors.shape[0] != 3:
+            raise ValueError("grid_vectors must have shape (3, ny, nx).")
+        _validate_grid_bounds(triangle_to_grid_map, self._grid_vectors.shape[1], self._grid_vectors.shape[2])
         self._triangle_to_grid_map = triangle_to_grid_map
         self._grid_vectors_mv = self._grid_vectors
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
@@ -218,7 +241,10 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         if grid_vectors is None:
             m._grid_vectors = instance._grid_vectors
         else:
-            m._grid_vectors = grid_vectors
+            m._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)
+            if m._grid_vectors.ndim != 3 or m._grid_vectors.shape[0] != 3:
+                raise ValueError("grid_vectors must have shape (3, ny, nx).")
+            _validate_grid_bounds(m._triangle_to_grid_map, m._grid_vectors.shape[1], m._grid_vectors.shape[2])
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_vectors_mv = m._grid_vectors

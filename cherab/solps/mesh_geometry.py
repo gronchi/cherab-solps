@@ -57,7 +57,7 @@ class SOLPSMesh:
             raise ValueError('Shape of neighbix array must be {0}, but it is  {1}.'.format(r.shape, neighbix.shape))
 
         if neighbiy.shape != r.shape:
-            raise ValueError('Shape of neighbix array must be {0}, but it is  {}.'.format(r.shape, neighbiy.shape))
+            raise ValueError('Shape of neighbiy array must be {0}, but it is {1}.'.format(r.shape, neighbiy.shape))
 
         self._r = r
         self._z = z
@@ -106,8 +106,9 @@ class SOLPSMesh:
 
         # For convertion from Cartesian to poloidal
         # TODO Make it work with triangle cells
-        self._inv_det = 1. / (self._poloidal_basis_vector[0] * self._radial_basis_vector[1] -
-                              self._poloidal_basis_vector[1] * self._radial_basis_vector[0])
+        det = (self._poloidal_basis_vector[0] * self._radial_basis_vector[1] -
+               self._poloidal_basis_vector[1] * self._radial_basis_vector[0])
+        self._inv_det = np.divide(1.0, det, out=np.zeros_like(det), where=(det != 0))
 
         # Finding unique vertices
         vertices = np.array([r.flatten(), z.flatten()]).T

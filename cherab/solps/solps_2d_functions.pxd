@@ -39,9 +39,10 @@ cdef class SOLPSFunction2D(Function2D):
 
 cdef class SOLPSVectorFunction2D(VectorFunction2D):
 
+    cdef readonly np.ndarray _grid_vectors
     cdef:
         MeshKDTree2D _kdtree
-        np.ndarray _grid_vectors, _triangle_to_grid_map
+        np.ndarray _triangle_to_grid_map
         np.int32_t[:,::1] _triangle_to_grid_map_mv
         double[:,:,::1] _grid_vectors_mv
         Point2D _point
