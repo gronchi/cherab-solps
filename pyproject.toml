@@ -3,8 +3,8 @@ requires = [
     "scikit-build-core",
     "cython~=3.1.0",
     "numpy>=2.0",
-    "raysect @ git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations",
-    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/raytracing-optimizations",
+    "raysect @ git+https://github.com/gronchi/raysect.git@feature/polarized-stokes-transport",
+    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/polarized-stokes-transport",
 ]
 build-backend="scikit_build_core.build"
 
@@ -12,8 +12,8 @@ build-backend="scikit_build_core.build"
 name = "cherab-solps"
 version = "1.4.0"
 dependencies = [
-    "raysect @ git+https://github.com/gronchi/raysect.git@feature/raytracing-optimizations",
-    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/raytracing-optimizations",
+    "raysect @ git+https://github.com/gronchi/raysect.git@feature/polarized-stokes-transport",
+    "cherab @ git+https://github.com/gronchi/cherab-core.git@feature/polarized-stokes-transport",
     "numpy>=2.0",
     "matplotlib",
     "scipy",

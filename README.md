@@ -18,13 +18,13 @@ source ~/venvs/cherab-venv/bin/activate
 
 ### Installing This Branch
 
-This `feature/raytracing-optimizations` branch depends on the matching
-`feature/raytracing-optimizations` branches of `raysect` and `cherab-core`
+This `feature/polarized-stokes-transport` branch depends on the matching
+`feature/polarized-stokes-transport` branches of `raysect` and `cherab-core`
 (which provide CPU ray-tracing optimizations and Apple Metal / NVIDIA CUDA GPU
 acceleration used by the Generomak demos):
 
 ```bash
-pip install "git+https://github.com/gronchi/cherab-solps.git@feature/raytracing-optimizations"
+pip install "git+https://github.com/gronchi/cherab-solps.git@feature/polarized-stokes-transport"
 ```
 
 *(Upstream stable releases without these branch features remain available via
@@ -34,13 +34,13 @@ pip install "git+https://github.com/gronchi/cherab-solps.git@feature/raytracing-
 
 ### Developers
 
-Clone this repository on the `feature/raytracing-optimizations` branch, install
+Clone this repository on the `feature/polarized-stokes-transport` branch, install
 its build/runtime dependencies (including the matching `raysect` and
 `cherab-core` branches), and install in editable mode with automatic Cython
 rebuilds enabled via `scikit-build-core`:
 
 ```bash
-git clone -b feature/raytracing-optimizations https://github.com/gronchi/cherab-solps.git
+git clone -b feature/polarized-stokes-transport https://github.com/gronchi/cherab-solps.git
 cd cherab-solps
 pip install -r requirements.txt
 pip install --no-build-isolation --config-settings=editable.rebuild=true -e .
