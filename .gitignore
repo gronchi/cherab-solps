@@ -3,7 +3,6 @@
 *~
 .\#*
 \#*\#
-.DS_Store
 *.so
 *.pyc
 *.pyo
@@ -19,3 +18,13 @@ docs/build/
 build/
 .idea/
 .nfs*
+
+# macOS Finder and filesystem metadata
+.DS_Store
+._*
+.AppleDouble/
+.LSOverride
+.Spotlight-V100/
+.Trashes/
+.fseventsd/
+.TemporaryItems/
