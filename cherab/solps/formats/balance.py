@@ -121,7 +121,7 @@ def load_solps_from_balance(balance_filename):
                         sim.velocities_cylindrical = sim.velocities_cylindrical  # Updating sim.velocities
                     else:
                         # No 'fna_*' keys in balance.nc and b2 species velocities are not set
-                        velocities_cylindrical = np.zeros((len(sim.species_list, 3, ny, nx)))
+                        velocities_cylindrical = np.zeros((len(sim.species_list), 3, ny, nx))
                         velocities_cylindrical[neutral_indx] = neutral_velocities
                         sim.velocities_cylindrical = velocities_cylindrical
 

@@ -1,0 +1,105 @@
+import os
+import tempfile
+import unittest
+
+import numpy as np
+from scipy.constants import elementary_charge
+from scipy.io import netcdf_file
+
+from cherab.solps import load_solps_from_balance, load_solps_from_raw_output
+from cherab.solps.tests.test_mesh import create_test_mesh
+
+
+NEIGHBOURS = ('left', 'bottom', 'right', 'top')
+
+
+def geometry_fields(mesh):
+    """Mesh data as stored in SOLPS output, where cell indexing starts with -1."""
+    fields = {'crx': mesh.r, 'cry': mesh.z, 'vol': mesh.vol}
+    for i, side in enumerate(NEIGHBOURS):
+        fields[side + 'ix'] = mesh.neighbix[i] - 1.
+        fields[side + 'iy'] = mesh.neighbiy[i] - 1.
+    fields['bb'] = np.broadcast_to(np.array([0.2, 0.1, 2., 2.])[:, None, None], (4, mesh.ny, mesh.nx))
+
+    return fields
+
+
+def plasma_fields(mesh):
+    """State of a deuterium plasma with D0 and D+ species."""
+    shape = (mesh.ny, mesh.nx)
+    return {'am': np.array([2., 2.]),
+            'ne': np.full(shape, 1.e19),
+            'te': np.full(shape, 10. * elementary_charge),
+            'ti': np.full(shape, 20. * elementary_charge),
+            'na': np.full((2,) + shape, 1.e19),
+            'ua': np.full((2,) + shape, 1.e3)}
+
+
+def load_balance(mesh, species=('D0', 'D+1'), **fields):
+    """Write the given fields to a balance.nc file together with the mesh and the plasma state, then load it."""
+    data = {'za': np.array([0., 1.])}
+    data.update(geometry_fields(mesh))
+    data.update(plasma_fields(mesh))
+    data.update(fields)
+    with tempfile.TemporaryDirectory() as path:
+        filename = os.path.join(path, 'balance.nc')
+        with netcdf_file(filename, 'w') as fhandle:
+            names = np.array([list(name.ljust(8)) for name in species], dtype='S1')
+            for size in {size for value in data.values() for size in value.shape} | set(names.shape):
+                fhandle.createDimension('n{}'.format(size), size)
+            fhandle.createVariable('species', 'c', tuple('n{}'.format(size) for size in names.shape))[:] = names
+            for name, value in data.items():
+                fhandle.createVariable(name, 'd', tuple('n{}'.format(size) for size in value.shape))[:] = value
+
+        return load_solps_from_balance(filename)
+
+
+def write_b2_file(filename, mesh, fields, header=True):
+    """Write the given fields in the format of formatted B2 files."""
+    with open(filename, 'w') as fhandle:
+        fhandle.write('VERSION03.000.007\n')
+        if header:
+            fhandle.write('*cf:    int    3    nx,ny,ns\n{} {} 2\n'.format(mesh.nx - 2, mesh.ny - 2))
+            fhandle.write('*cf:    char    120    label\ntest\n')
+        for name, value in fields.items():
+            fhandle.write('*cf:    real    {}    {}\n'.format(value.size, name))
+            fhandle.write('\n'.join('{:.16e}'.format(item) for item in value.flat) + '\n')
+
+
+def load_raw(mesh, plasma_solution=None, **fields):
+    """Write the given fields to b2fstate together with the plasma state, then load the raw files."""
+    data = {'zamax': np.array([0., 1.]), 'zn': np.array([1., 1.])}
+    data.update(plasma_fields(mesh))
+    data.update(fields)
+    with tempfile.TemporaryDirectory() as path:
+        write_b2_file(os.path.join(path, 'b2fgmtry'), mesh, geometry_fields(mesh))
+        write_b2_file(os.path.join(path, 'b2fstate'), mesh, data)
+        if plasma_solution is not None:
+            write_b2_file(os.path.join(path, 'b2fplasmf'), mesh, plasma_solution, header=False)
+
+        return load_solps_from_raw_output(path)
+
+
+class TestFormats(unittest.TestCase):
+    """
+    Test loading of SOLPS output on rectangular grids.
+    """
+
+    mesh, _, _, _ = create_test_mesh()
+
+    def create_flux(self, seed=1):
+        """Poloidal and radial fluxes of each species."""
+        return 1.e20 * (np.random.default_rng(seed).random((2, 2, self.mesh.ny, self.mesh.nx)) - 0.5)
+
+    def test_balance_neutral_flux_without_b2_flux(self):
+        """EIRENE fluxes must be loaded from balance.nc that has no B2 fluxes."""
+        shape = (1, self.mesh.ny, self.mesh.nx)
+        sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=np.full(shape, 2.e20), rfluxa=np.full(shape, 1.e20))
+        self.assertEqual(sim.velocities_cylindrical.shape, (2, 3, self.mesh.ny, self.mesh.nx))
+        poloidal_velocity = 200. * self.mesh.poloidal_basis_vector + 100. * self.mesh.radial_basis_vector
+        np.testing.assert_allclose(sim.velocities_cylindrical[0, [0, 2]], poloidal_velocity)
+        np.testing.assert_array_equal(sim.velocities_cylindrical[1], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
