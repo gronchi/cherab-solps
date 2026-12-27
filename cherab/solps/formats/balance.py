@@ -91,9 +91,13 @@ def load_solps_from_balance(balance_filename):
             poloidal_flux, radial_flux = split_b2_flux(fna, ns, ny, nx)
             sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)
         else:  # trying to obtain particle flux from components
+            # fna_pschused is an alternative form of the diamagnetic flux, not a part of the total flux
+            excluded = {'fna_pschused'}
+            if 'fna_drift' in fhandle.variables:
+                excluded |= {'fna_ecrb', 'fna_dia'}  # fna_drift is the sum of these two
             fna = 0
             for key in fhandle.variables.keys():
-                if 'fna_' in key:
+                if 'fna_' in key and key not in excluded:
                     fna += fhandle.variables[key].data.copy()
             if np.any(fna != 0):
                 # Obtaining velocity from B2 flux

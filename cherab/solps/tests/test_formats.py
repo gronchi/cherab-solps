@@ -123,6 +123,18 @@ class TestFormats(unittest.TestCase):
             with self.subTest(layout=name):
                 np.testing.assert_allclose(load().velocities_cylindrical, expected, rtol=1.e-10)
 
+    def test_balance_flux_from_components(self):
+        """The drift flux must be counted once if the total flux is not available."""
+        parallel, exb, diamagnetic, pfirsch_schlueter = (self.create_flux(seed) for seed in range(4))
+        drift = exb + diamagnetic
+        expected = load_balance(self.mesh, fna_tot=parallel + drift)
+        sim = load_balance(self.mesh, fna_pll=parallel, fna_drift=drift, fna_ecrb=exb, fna_dia=diamagnetic,
+                           fna_pschused=pfirsch_schlueter)
+        np.testing.assert_allclose(sim.velocities_cylindrical, expected.velocities_cylindrical, rtol=1.e-10)
+        # total drift is not available
+        sim = load_balance(self.mesh, fna_pll=parallel, fna_ecrb=exb, fna_dia=diamagnetic)
+        np.testing.assert_allclose(sim.velocities_cylindrical, expected.velocities_cylindrical, rtol=1.e-10)
+
 
 if __name__ == '__main__':
     unittest.main()
