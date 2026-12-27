@@ -17,6 +17,8 @@
 # See the Licence for the specific language governing permissions and limitations
 # under the Licence.
 
+import warnings
+
 import numpy as np
 from scipy.io import netcdf
 from scipy import constants
@@ -30,10 +32,13 @@ from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_fl
 def load_solps_from_balance(balance_filename):
     """
     Load a SOLPS simulation from SOLPS balance.nc output files.
+
+    The total radiation is estimated from the electron energy losses and the ionisation sources.
+    This is supported for hydrogen isotopes only and can differ considerably from the actual
+    radiated power. The attribute `total_radiation` is not set if the estimate is not possible.
     """
 
     el_charge = constants.elementary_charge
-    rydberg_energy = constants.value('Rydberg constant times hc in eV')
 
     # Open the file
     with netcdf.netcdf_file(balance_filename, 'r') as fhandle:
@@ -44,6 +49,7 @@ def load_solps_from_balance(balance_filename):
         # Load each plasma species in simulation
 
         species_list = []
+        atomic_numbers = []
         neutral_indx = []
         am = np.round(fhandle.variables['am'].data).astype(int)  # Atomic mass number
         charge = fhandle.variables['za'].data.astype(int)   # Ionisation/charge
@@ -59,6 +65,7 @@ def load_solps_from_balance(balance_filename):
 
             # If we only need to populate species_list, there is probably a faster way to do this...
             species_list.append((species.name, charge[i]))
+            atomic_numbers.append(species.atomic_number)
             if charge[i] == 0:
                 neutral_indx.append(i)
 
@@ -135,45 +142,50 @@ def load_solps_from_balance(balance_filename):
             if 'tab2' in fhandle.variables:
                 sim.neutral_temperature = fhandle.variables['tab2'].data.copy()[:, :ny, :nx] / el_charge
 
-            # Calculate the total radiated power
-            b2_ploss = 0
-            eirene_ecoolrate = 0
-            eirene_potential_loss = 0
-
-            # Total radiated power from B2, not including neutrals
-            if 'b2stel_she_bal' in fhandle.variables:
-                b2_ploss = np.sum(fhandle.variables['b2stel_she_bal'].data, axis=0) / mesh.vol
-
-            # Electron energy loss due to interactions with neutrals
-            if 'eirene_mc_eael_she_bal' in fhandle.variables:
-                eirene_ecoolrate = np.sum(fhandle.variables['eirene_mc_eael_she_bal'].data, axis=0) / mesh.vol
-
-            # Ionisation rate from EIRENE, needed to calculate the energy loss to overcome the ionisation potential of atoms
-            if 'eirene_mc_papl_sna_bal' in fhandle.variables:
-                tmp = np.sum(fhandle.variables['eirene_mc_papl_sna_bal'].data, axis=0)[1]
-                eirene_potential_loss = rydberg_energy * tmp * el_charge / mesh.vol
-
-            # This will be negative (energy sink); multiply by -1
-            total_rad = -1.0 * (b2_ploss + (eirene_ecoolrate - eirene_potential_loss))
-
-        else:
-            # Total radiated power from B2, not including neutrals
-            b2_ploss = 0
-            potential_loss = 0
-
-            if 'b2stel_she_bal' in fhandle.variables:
-                b2_ploss = np.sum(fhandle.variables['b2stel_she_bal'].data, axis=0) / mesh.vol
-
-            if 'b2stel_sna_ion_bal' in fhandle.variables:
-                potential_loss = np.sum(fhandle.variables['b2stel_sna_ion_bal'].data, axis=0) / mesh.vol
-
-            # Save total radiated power to the simulation object
-            total_rad = rydberg_energy * el_charge * potential_loss - b2_ploss
-
-        if np.any(total_rad != 0):
-            sim.total_radiation = total_rad
+        # Calculate the total radiated power
+        total_rad = _calculate_radiated_power(fhandle.variables, atomic_numbers, charge, b2_standalone)
+        if total_rad is not None and np.any(total_rad != 0):
+            sim.total_radiation = total_rad / mesh.vol
 
     return sim
+
+
+def _calculate_radiated_power(variables, atomic_numbers, charge, b2_standalone):
+    """
+    Calculates the total radiated power in W per cell. Returns None if it is not available.
+
+    The energy sources in balance.nc are negative for energy losses.
+    """
+    if 'b2stel_she_bal' not in variables:
+        return None
+
+    # Electron energy losses in B2 and the sources of particles due to ionisation
+    radiated_power = -np.sum(variables['b2stel_she_bal'].data, axis=0)
+    if b2_standalone:
+        required = {'b2stel_sna_ion_bal'}
+    else:
+        required = {'eirene_mc_eael_she_bal', 'eirene_mc_papl_sna_bal'}
+
+    atomic_numbers = np.asarray(atomic_numbers)
+    if np.any((atomic_numbers > 1) & (charge > 0)) or not required <= variables.keys():
+        warnings.warn('Unable to estimate the radiated power from balance.nc, total_radiation is not set.', RuntimeWarning)
+        return None
+
+    if b2_standalone:
+        particle_source = variables['b2stel_sna_ion_bal'].data
+    else:
+        # Electron energy losses due to interactions with neutrals, summed over strata
+        radiated_power = radiated_power - np.sum(variables['eirene_mc_eael_she_bal'].data, axis=0)
+        particle_source = np.sum(variables['eirene_mc_papl_sna_bal'].data, axis=0)
+
+    # Subtracting the energy spent on ionisation. Only the ions are counted,
+    # because the source of ions is balanced by the sink of neutrals.
+    ions = (atomic_numbers == 1) & (charge == 1)
+    rydberg_energy = constants.value('Rydberg constant times hc in eV') * constants.elementary_charge
+    radiated_power = radiated_power - rydberg_energy * np.sum(particle_source[ions], axis=0)
+    warnings.warn('The total_radiation is estimated from electron energy losses and may be inaccurate.', RuntimeWarning)
+
+    return radiated_power
 
 
 def load_mesh_from_netcdf(fhandle):
