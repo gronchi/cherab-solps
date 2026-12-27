@@ -135,6 +135,17 @@ class TestFormats(unittest.TestCase):
         sim = load_balance(self.mesh, fna_pll=parallel, fna_ecrb=exb, fna_dia=diamagnetic)
         np.testing.assert_allclose(sim.velocities_cylindrical, expected.velocities_cylindrical, rtol=1.e-10)
 
+    def test_raw_radiation_without_eirene(self):
+        """B2 radiation must be loaded from the raw files of B2 stand-alone simulations."""
+        shape = (2, self.mesh.ny, self.mesh.nx)
+        sim = load_raw(self.mesh, fna=self.create_flux(),
+                       plasma_solution={'rqrad': np.full(shape, 1.), 'rqbrm': np.full(shape, 0.5)})
+        np.testing.assert_allclose(sim.total_radiation * self.mesh.vol, 3.)
+
+        # must not fail if there are no radiation data
+        sim = load_raw(self.mesh, fna=self.create_flux(), plasma_solution={'rcx': np.zeros(shape)})
+        self.assertIsNone(sim.total_radiation)
+
 
 if __name__ == '__main__':
     unittest.main()
