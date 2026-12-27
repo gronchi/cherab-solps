@@ -78,6 +78,23 @@ class TestRobustness(unittest.TestCase):
         np.testing.assert_array_equal(vectors[:, 0, 0], 0)
         self.assertTrue(np.all(np.isfinite(vectors)))
 
+    def test_zero_toroidal_field(self):
+        """Toroidal velocity must be finite in the cells without toroidal field."""
+        mesh = self.mesh
+        sim = SOLPSSimulation(mesh, [('hydrogen', 0)])
+        sim.species_density = np.full((1, mesh.ny, mesh.nx), 1.e19)
+        b_field = np.ones((3, mesh.ny, mesh.nx))
+        b_field[1, 2, 3] = 0
+        sim.b_field_cylindrical = b_field
+        flux = np.full((1, mesh.ny, mesh.nx), 1.e20)
+        for function in (b2_flux_to_velocity, eirene_flux_to_velocity):
+            with self.subTest(function=function.__name__), warnings.catch_warnings():
+                warnings.simplefilter('error', RuntimeWarning)
+                velocity = function(sim, flux, flux, np.full_like(flux, 1.e3))
+                self.assertTrue(np.all(np.isfinite(velocity)))
+                self.assertEqual(velocity[0, 1, 2, 3], 0)
+                self.assertTrue(np.all(velocity[0, 1, 3:] != 0))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -939,7 +939,9 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
 
     # Obtaining toroidal velocity
     bmagn = np.sqrt((b * b).sum(0))
-    vcyl[:, 1] = (parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]) / b[1]
+    toroidal_projection = parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]
+    # toroidal velocity is undefined without toroidal field, set to zero
+    vcyl[:, 1] = np.divide(toroidal_projection, b[1], out=np.zeros_like(toroidal_projection), where=(b[1] != 0))
 
     return vcyl
 
@@ -995,6 +997,8 @@ def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
 
     # Obtaining toroidal velocity
     bmagn = np.sqrt((b * b).sum(0))
-    vcyl[:, 1] = (parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]) / b[1]
+    toroidal_projection = parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]
+    # toroidal velocity is undefined without toroidal field, set to zero
+    vcyl[:, 1] = np.divide(toroidal_projection, b[1], out=np.zeros_like(toroidal_projection), where=(b[1] != 0))
 
     return vcyl
