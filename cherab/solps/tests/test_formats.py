@@ -106,6 +106,23 @@ class TestFormats(unittest.TestCase):
         sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), tab2=np.full(shape, 3. * elementary_charge))
         np.testing.assert_allclose(sim.neutral_temperature, 3.)
 
+    def test_particle_flux_layouts(self):
+        """Fluxes stored with one or two direction axes must give the same velocities."""
+        flux = self.create_flux()
+        flux_two_axes = np.full((2, 2) + flux.shape[1:], 1.e22)  # off-diagonal terms must be ignored
+        flux_two_axes[:, 0, 0] = flux[:, 0]
+        flux_two_axes[:, 1, 1] = flux[:, 1]
+        expected = load_balance(self.mesh, fna_tot=flux).velocities_cylindrical
+        self.assertTrue(np.any(expected))
+        simulations = {
+            'balance, two axes': lambda: load_balance(self.mesh, fna_tot=flux_two_axes),
+            'raw, one axis': lambda: load_raw(self.mesh, fna=flux),
+            'raw, two axes': lambda: load_raw(self.mesh, fna=flux_two_axes),
+        }
+        for name, load in simulations.items():
+            with self.subTest(layout=name):
+                np.testing.assert_allclose(load().velocities_cylindrical, expected, rtol=1.e-10)
+
 
 if __name__ == '__main__':
     unittest.main()

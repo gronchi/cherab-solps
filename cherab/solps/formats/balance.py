@@ -24,7 +24,7 @@ from scipy import constants
 from cherab.core.atomic.elements import lookup_isotope
 
 from cherab.solps.mesh_geometry import SOLPSMesh
-from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity
+from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity, split_b2_flux
 
 
 def load_solps_from_balance(balance_filename):
@@ -88,7 +88,8 @@ def load_solps_from_balance(balance_filename):
         if 'fna_tot' in fhandle.variables:
             fna = fhandle.variables['fna_tot'].data.copy()
             # Obtaining velocity from B2 flux
-            sim.velocities_cylindrical = b2_flux_to_velocity(sim, fna[:, 0], fna[:, 1], parallel_velocity)
+            poloidal_flux, radial_flux = split_b2_flux(fna, ns, ny, nx)
+            sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)
         else:  # trying to obtain particle flux from components
             fna = 0
             for key in fhandle.variables.keys():
@@ -96,7 +97,8 @@ def load_solps_from_balance(balance_filename):
                     fna += fhandle.variables[key].data.copy()
             if np.any(fna != 0):
                 # Obtaining velocity from B2 flux
-                sim.velocities_cylindrical = b2_flux_to_velocity(sim, fna[:, 0], fna[:, 1], parallel_velocity)
+                poloidal_flux, radial_flux = split_b2_flux(fna, ns, ny, nx)
+                sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)
 
         # Obtaining additional data from EIRENE and replacing data for neutrals
         if 'dab2' in fhandle.variables:

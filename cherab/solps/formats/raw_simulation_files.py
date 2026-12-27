@@ -28,7 +28,7 @@ from cherab.openadas import OpenADAS
 from cherab.solps.eirene import load_fort44_file
 from cherab.solps.b2.parse_b2_block_file import load_b2f_file
 from cherab.solps.mesh_geometry import SOLPSMesh
-from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity
+from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity, split_b2_flux
 
 
 # Code based on script by Felix Reimold (2016)
@@ -139,8 +139,7 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
     parallel_velocity = mesh_data_dict['ua']
 
     # Load poloidal and radial particle fluxes for velocity calculation
-    poloidal_flux = mesh_data_dict['fna'][::2]
-    radial_flux = mesh_data_dict['fna'][1::2]
+    poloidal_flux, radial_flux = split_b2_flux(mesh_data_dict['fna'], len(species_list), ny, nx)
 
     # Obtaining velocity from B2 flux
     sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)

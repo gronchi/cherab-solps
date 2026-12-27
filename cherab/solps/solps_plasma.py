@@ -850,6 +850,35 @@ def prefer_element(isotope):
     return isotope
 
 
+def split_b2_flux(flux, num_species, ny, nx):
+    """
+    Splits B2 particle fluxes into the poloidal and radial fluxes through the cell faces.
+
+    Depending on the SOLPS version, the fluxes are stored either with a single direction axis,
+    (num_species, 2, ny, nx), or with two direction axes, (num_species, 2, 2, ny, nx).
+    In the latter case, the fluxes normal to the faces are on the diagonal.
+    The leading axes can be flattened, as in the formatted B2 files.
+
+    :param ndarray flux: B2 particle fluxes.
+    :param int num_species: Number of species.
+    :param int ny: Radial grid size.
+    :param int nx: Poloidal grid size.
+
+    :return: Tuple of poloidal and radial fluxes. Both are arrays of shape (num_species, ny, nx).
+    """
+    flux = np.asarray(flux)
+
+    if flux.size == 2 * num_species * ny * nx and flux.shape[-2:] == (ny, nx):
+        flux = flux.reshape((num_species, 2, ny, nx))
+        return flux[:, 0], flux[:, 1]
+
+    if flux.size == 4 * num_species * ny * nx and flux.shape[-2:] == (ny, nx):
+        flux = flux.reshape((num_species, 2, 2, ny, nx))
+        return flux[:, 0, 0], flux[:, 1, 1]
+
+    raise ValueError('Unsupported shape of B2 particle flux array: {}.'.format(flux.shape))
+
+
 def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     """
     Calculates velocities of all species at cell centres using B2 particle fluxes defined

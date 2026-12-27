@@ -9,6 +9,7 @@ Release 1.4.0rc1 (unreleased)
 * Preserve array-like simulation inputs and shared float64 data under NumPy 2.
 * Fix `load_solps_from_balance()` failing if the file has EIRENE fluxes but no B2 fluxes.
 * Fix neutral temperature in `load_solps_from_balance()` not being converted from J to eV.
+* Support B2 particle fluxes stored with two direction axes in rectangular grid output of recent SOLPS-ITER versions.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------
