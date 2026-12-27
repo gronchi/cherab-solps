@@ -29,6 +29,19 @@ from cherab.core.math.function cimport Function2D, VectorFunction2D
 cimport cython
 
 
+def _check_grid_shape(name, data, leading_shape, triangle_to_grid_map):
+    """
+    Checks that the data array covers all grid cells used by the triangular mesh.
+    The interpolators do not check array bounds during evaluation.
+    """
+    if data.ndim != len(leading_shape) + 2 or data.shape[:-2] != leading_shape:
+        raise ValueError('Shape of {} array must be {}, but it is {}.'.format(name, leading_shape + ('ny', 'nx'), data.shape))
+
+    if len(triangle_to_grid_map) and (np.any(triangle_to_grid_map.min(0) < 0) or
+                                      np.any(triangle_to_grid_map.max(0) >= data.shape[-2:])):
+        raise ValueError('Shape of {} array: {} does not cover the grid cells in triangle_to_grid_map.'.format(name, data.shape))
+
+
 cdef class SOLPSFunction2D(Function2D):
 
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_data not None):
@@ -46,6 +59,7 @@ cdef class SOLPSFunction2D(Function2D):
 
         # populate internal attributes
         self._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+        _check_grid_shape('grid_data', self._grid_data, (), triangle_to_grid_map)
         self._triangle_to_grid_map = triangle_to_grid_map
 
         self._grid_data_mv = self._grid_data
@@ -91,6 +105,7 @@ cdef class SOLPSFunction2D(Function2D):
             m._grid_data = instance._grid_data
         else:
             m._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+            _check_grid_shape('grid_data', m._grid_data, (), m._triangle_to_grid_map)
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_data_mv = m._grid_data
@@ -131,6 +146,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
 
         # populate internal attributes
         self._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+        _check_grid_shape('grid_vectors', self._grid_vectors, (3,), triangle_to_grid_map)
         self._triangle_to_grid_map = triangle_to_grid_map
         self._grid_vectors_mv = self._grid_vectors
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
@@ -175,6 +191,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
             m._grid_vectors = instance._grid_vectors
         else:
             m._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+            _check_grid_shape('grid_vectors', m._grid_vectors, (3,), m._triangle_to_grid_map)
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_vectors_mv = m._grid_vectors

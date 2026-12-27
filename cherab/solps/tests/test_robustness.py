@@ -42,6 +42,25 @@ class TestRobustness(unittest.TestCase):
         self.assertEqual(SOLPSFunction2D(*geometry, np.asfortranarray(values[0]))(r, z), values[0, 2, 3])
         self.assertEqual(SOLPSVectorFunction2D(*geometry, values)(r, z).x, values[0, 2, 3])
 
+    def test_interpolator_data_shape(self):
+        """Arrays that do not cover the grid must be rejected instead of reading outside of their memory."""
+        mesh = self.mesh
+        geometry = (mesh.vertex_coordinates, mesh.triangles, mesh.triangle_to_grid_map)
+        scalar = SOLPSFunction2D(*geometry, np.ones((mesh.ny, mesh.nx)))
+        vector = SOLPSVectorFunction2D(*geometry, np.ones((3, mesh.ny, mesh.nx)))
+        for shape in ((1, 1), (mesh.ny - 1, mesh.nx), (mesh.ny, mesh.nx - 1)):
+            with self.subTest(shape=shape):
+                with self.assertRaises(ValueError):
+                    SOLPSFunction2D(*geometry, np.ones(shape))
+                with self.assertRaises(ValueError):
+                    SOLPSFunction2D.instance(scalar, np.ones(shape))
+                with self.assertRaises(ValueError):
+                    SOLPSVectorFunction2D(*geometry, np.ones((3,) + shape))
+                with self.assertRaises(ValueError):
+                    SOLPSVectorFunction2D.instance(vector, np.ones((3,) + shape))
+        with self.assertRaises(ValueError):
+            SOLPSVectorFunction2D(*geometry, np.ones((2, mesh.ny, mesh.nx)))
+
 
 if __name__ == '__main__':
     unittest.main()
