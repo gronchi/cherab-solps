@@ -61,6 +61,23 @@ class TestRobustness(unittest.TestCase):
         with self.assertRaises(ValueError):
             SOLPSVectorFunction2D(*geometry, np.ones((2, mesh.ny, mesh.nx)))
 
+    def test_mesh_neighbour_shape_message(self):
+        """Wrong shape of neighbiy must be reported."""
+        mesh = self.mesh
+        with self.assertRaisesRegex(ValueError, 'neighbiy'):
+            SOLPSMesh(mesh.r, mesh.z, mesh.vol, mesh.neighbix, mesh.neighbiy[:, 1:])
+
+    def test_mesh_degenerate_cell(self):
+        """Cells of zero size must not produce infinite or undefined vectors."""
+        r, z = self.mesh.r.copy(), self.mesh.z.copy()
+        r[:, 0, 0], z[:, 0, 0] = r[0, 0, 0], z[0, 0, 0]
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', RuntimeWarning)
+            mesh = SOLPSMesh(r, z, self.mesh.vol, self.mesh.neighbix, self.mesh.neighbiy)
+            vectors = mesh.to_poloidal(np.ones((2, mesh.ny, mesh.nx)))
+        np.testing.assert_array_equal(vectors[:, 0, 0], 0)
+        self.assertTrue(np.all(np.isfinite(vectors)))
+
 
 if __name__ == '__main__':
     unittest.main()

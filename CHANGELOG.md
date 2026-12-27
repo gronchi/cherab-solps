@@ -9,6 +9,7 @@ Release 1.4.0rc1 (unreleased)
 * Preserve array-like simulation inputs and shared float64 data under NumPy 2.
 * Accept Fortran-ordered and non-contiguous arrays in `SOLPSSimulation`, `SOLPSFunction2D` and `SOLPSVectorFunction2D`.
 * Check array shapes in `SOLPSFunction2D` and `SOLPSVectorFunction2D` to prevent reading outside of the array.
+* Fix error message for wrong shape of `neighbiy` and division by zero in degenerate cells in `SOLPSMesh`.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------
