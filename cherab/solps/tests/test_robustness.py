@@ -95,6 +95,18 @@ class TestRobustness(unittest.TestCase):
                 self.assertEqual(velocity[0, 1, 2, 3], 0)
                 self.assertTrue(np.all(velocity[0, 1, 3:] != 0))
 
+    def test_b2_file_is_closed(self):
+        """B2 files must be closed after reading."""
+        with tempfile.TemporaryDirectory() as path:
+            filename = os.path.join(path, 'b2fstate')
+            with open(filename, 'w') as fhandle:
+                fhandle.write('VERSION\n*cf: int 3 nx,ny,ns\n1 1 1\n*cf: char 120 label\ntest\n*cf: real 1 zn\n1.0\n')
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter('always')
+                _, info, _ = load_b2f_file(filename)
+        self.assertEqual(info['zn'], 1.)
+        self.assertFalse([w for w in caught if issubclass(w.category, ResourceWarning)])
+
 
 if __name__ == '__main__':
     unittest.main()

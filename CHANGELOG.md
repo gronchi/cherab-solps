@@ -11,6 +11,7 @@ Release 1.4.0rc1 (unreleased)
 * Check array shapes in `SOLPSFunction2D` and `SOLPSVectorFunction2D` to prevent reading outside of the array.
 * Fix error message for wrong shape of `neighbiy` and division by zero in degenerate cells in `SOLPSMesh`.
 * Fix infinite toroidal velocity in the cells without toroidal magnetic field.
+* Close B2 files after reading.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------
