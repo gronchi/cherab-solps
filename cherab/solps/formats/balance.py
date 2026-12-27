@@ -127,7 +127,7 @@ def load_solps_from_balance(balance_filename):
 
             # Obtaining neutral temperatures
             if 'tab2' in fhandle.variables:
-                sim.neutral_temperature = fhandle.variables['tab2'].data.copy()[:, :ny, :nx]
+                sim.neutral_temperature = fhandle.variables['tab2'].data.copy()[:, :ny, :nx] / el_charge
 
             # Calculate the total radiated power
             b2_ploss = 0

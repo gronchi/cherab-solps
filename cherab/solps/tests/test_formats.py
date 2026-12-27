@@ -100,6 +100,12 @@ class TestFormats(unittest.TestCase):
         np.testing.assert_allclose(sim.velocities_cylindrical[0, [0, 2]], poloidal_velocity)
         np.testing.assert_array_equal(sim.velocities_cylindrical[1], 0)
 
+    def test_balance_neutral_temperature(self):
+        """Neutral temperature must be converted from J to eV."""
+        shape = (1, self.mesh.ny, self.mesh.nx)
+        sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), tab2=np.full(shape, 3. * elementary_charge))
+        np.testing.assert_allclose(sim.neutral_temperature, 3.)
+
 
 if __name__ == '__main__':
     unittest.main()
