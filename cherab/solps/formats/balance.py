@@ -33,9 +33,11 @@ def load_solps_from_balance(balance_filename):
     """
     Load a SOLPS simulation from SOLPS balance.nc output files.
 
-    The total radiation is estimated from the electron energy losses and the ionisation sources.
-    This is supported for hydrogen isotopes only and can differ considerably from the actual
-    radiated power. The attribute `total_radiation` is not set if the estimate is not possible.
+    The total radiation of B2 stand-alone simulations is obtained from the separate radiation terms
+    if they are available. Otherwise, and always for the part calculated by EIRENE, it is estimated from
+    the electron energy losses and the ionisation sources. The estimate is supported for hydrogen isotopes
+    only and can differ considerably from the actual radiated power. The attribute `total_radiation`
+    is not set if the estimate is not possible.
     """
 
     el_charge = constants.elementary_charge
@@ -156,11 +158,27 @@ def _calculate_radiated_power(variables, atomic_numbers, charge, b2_standalone):
 
     The energy sources in balance.nc are negative for energy losses.
     """
-    if 'b2stel_she_bal' not in variables:
+    def total(name):
+        return np.sum(variables[name].data, axis=0)
+
+    # Radiated power from B2
+    b2_estimate = False
+    if {'b2stel_rqrad_bal', 'b2stel_rqbrm_bal'} <= variables.keys():
+        # Line radiation and bremsstrahlung
+        radiated_power = -total('b2stel_rqrad_bal') - total('b2stel_rqbrm_bal')
+    elif {'b2stel_she_bal', 'b2stel_iz_bal', 'b2stel_rc_bal'} <= variables.keys():
+        # Electron energy losses without the ionisation and recombination terms
+        radiated_power = -total('b2stel_she_bal') + total('b2stel_iz_bal') + total('b2stel_rc_bal')
+    elif 'b2stel_she_bal' in variables:
+        # All electron energy losses, including the energy spent on ionisation
+        radiated_power = -total('b2stel_she_bal')
+        b2_estimate = True
+    else:
         return None
 
-    # Electron energy losses in B2 and the sources of particles due to ionisation
-    radiated_power = -np.sum(variables['b2stel_she_bal'].data, axis=0)
+    if b2_standalone and not b2_estimate:
+        return radiated_power
+
     if b2_standalone:
         required = {'b2stel_sna_ion_bal'}
     else:
@@ -175,8 +193,8 @@ def _calculate_radiated_power(variables, atomic_numbers, charge, b2_standalone):
         particle_source = variables['b2stel_sna_ion_bal'].data
     else:
         # Electron energy losses due to interactions with neutrals, summed over strata
-        radiated_power = radiated_power - np.sum(variables['eirene_mc_eael_she_bal'].data, axis=0)
-        particle_source = np.sum(variables['eirene_mc_papl_sna_bal'].data, axis=0)
+        radiated_power = radiated_power - total('eirene_mc_eael_she_bal')
+        particle_source = total('eirene_mc_papl_sna_bal')
 
     # Subtracting the energy spent on ionisation. Only the ions are counted,
     # because the source of ions is balanced by the sink of neutrals.

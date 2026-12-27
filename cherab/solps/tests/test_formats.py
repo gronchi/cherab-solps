@@ -184,6 +184,19 @@ class TestFormats(unittest.TestCase):
             with self.subTest(case=name), self.assertWarns(RuntimeWarning):
                 self.assertIsNone(load_balance(self.mesh, **losses, **fields).total_radiation)
 
+    def test_balance_radiation_from_separate_terms(self):
+        """Separate radiation terms must be used instead of the estimate, also for impurities."""
+        carbon = {'species': ('C0', 'C+1'), 'am': np.array([12., 12.])}
+        losses = {'b2stel_she_bal': self.per_cell(-10., -4.)}
+        cases = {
+            'radiation': {'b2stel_rqrad_bal': self.per_cell(-5., 0.), 'b2stel_rqbrm_bal': self.per_cell(0., -3.)},
+            'ionisation and recombination': {'b2stel_iz_bal': self.per_cell(-7., 0.), 'b2stel_rc_bal': self.per_cell(0., 1.)},
+        }
+        for name, terms in cases.items():
+            with self.subTest(terms=name), warnings.catch_warnings():
+                warnings.simplefilter('error', RuntimeWarning)
+                self.check_radiated_power(8., **carbon, **losses, **terms)
+
 
 if __name__ == '__main__':
     unittest.main()
