@@ -29,6 +29,16 @@ from cherab.core.math.function cimport Function2D, VectorFunction2D
 cimport cython
 
 
+def _check_triangle_map(triangle_to_grid_map, triangles):
+    """
+    Checks that the map has a pair of grid indices for each triangle.
+    The interpolators do not check array bounds during evaluation.
+    """
+    if triangle_to_grid_map.shape != (len(triangles), 2):
+        raise ValueError('Shape of triangle_to_grid_map array must be {}, but it is {}.'.format((len(triangles), 2),
+                                                                                                triangle_to_grid_map.shape))
+
+
 def _check_grid_shape(name, data, leading_shape, triangle_to_grid_map):
     """
     Checks that the data array covers all grid cells used by the triangular mesh.
@@ -50,6 +60,7 @@ cdef class SOLPSFunction2D(Function2D):
         vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
         triangles = np.array(triangles, dtype=np.int32, order='C')
         triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
+        _check_triangle_map(triangle_to_grid_map, triangles)
 
         # Attention!!! Do not copy grid_data! Attribute self._grid_data must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.
@@ -137,6 +148,7 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
         triangles = np.array(triangles, dtype=np.int32, order='C')
         triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
+        _check_triangle_map(triangle_to_grid_map, triangles)
 
         # Attention!!! Do not copy grid_vectors! Attribute self._grid_vectors must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.

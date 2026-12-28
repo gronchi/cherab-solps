@@ -108,7 +108,7 @@ class SOLPSMesh:
         # TODO Make it work with triangle cells
         det = (self._poloidal_basis_vector[0] * self._radial_basis_vector[1] -
                self._poloidal_basis_vector[1] * self._radial_basis_vector[0])
-        self._inv_det = np.divide(1., det, out=np.zeros_like(det), where=(det != 0))  # zero in degenerate cells
+        self._inv_det = np.divide(1., det, out=np.zeros_like(det), where=(det != 0))  # zero if the basis vectors are collinear
 
         # Finding unique vertices
         vertices = np.array([r.flatten(), z.flatten()]).T

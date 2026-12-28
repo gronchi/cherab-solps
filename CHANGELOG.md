@@ -7,10 +7,10 @@ Release 1.4.0rc1 (unreleased)
 * Support Cherab 1.6, Raysect 0.9.1, and NumPy 2.
 * Require Python 3.9 or newer and Cython 3 for builds.
 * Preserve array-like simulation inputs and shared float64 data under NumPy 2.
-* Accept Fortran-ordered and non-contiguous arrays in `SOLPSSimulation`, `SOLPSFunction2D` and `SOLPSVectorFunction2D`.
-* Check array shapes in `SOLPSFunction2D` and `SOLPSVectorFunction2D` to prevent reading outside of the array.
-* Fix error message for wrong shape of `neighbiy` and division by zero in degenerate cells in `SOLPSMesh`.
-* Fix infinite toroidal velocity in the cells without toroidal magnetic field.
+* Accept Fortran-ordered, non-contiguous and read-only arrays in `SOLPSSimulation`, `SOLPSFunction2D` and `SOLPSVectorFunction2D`.
+* Check shapes of the data arrays and of `triangle_to_grid_map` in `SOLPSFunction2D` and `SOLPSVectorFunction2D` to prevent reading outside of the array.
+* Fix error message for wrong shape of `neighbiy` and division by zero in the cells with collinear basis vectors in `SOLPSMesh`.
+* Set toroidal velocity to zero instead of infinity in the cells without toroidal magnetic field.
 * Close B2 files after reading.
 
 Release 1.3.0 (9 Sep 2025)

@@ -292,7 +292,7 @@ class SOLPSSimulation:
 
     @electron_velocities.setter
     def electron_velocities(self, value):
-        value = np.ascontiguousarray(value, dtype=np.float64)
+        value = np.asarray(value, dtype=np.float64)
         _check_shape("electron_velocities", value, (3, self.mesh.ny, self.mesh.nx))
 
         # Converting to cylindrical coordinates
@@ -403,7 +403,7 @@ class SOLPSSimulation:
 
     @velocities.setter
     def velocities(self, value):
-        value = np.ascontiguousarray(value, dtype=np.float64)
+        value = np.asarray(value, dtype=np.float64)
         _check_shape("velocities", value, (len(self.species_list), 3, self.mesh.ny, self.mesh.nx))
 
         # Converting to cylindrical coordinates
@@ -616,7 +616,7 @@ class SOLPSSimulation:
 
     @b_field.setter
     def b_field(self, value):
-        value = np.ascontiguousarray(value, dtype=np.float64)
+        value = np.asarray(value, dtype=np.float64)
         _check_shape("b_field", value, (3, self.mesh.ny, self.mesh.nx))
 
         # Converting to cylindrical system
@@ -855,6 +855,9 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     Calculates velocities of all species at cell centres using B2 particle fluxes defined
     at cell faces.
 
+    The toroidal velocity cannot be obtained from the parallel velocity in the cells where the toroidal
+    magnetic field is zero. It is set to zero in these cells by convention.
+
     :param SOLPSSimulation sim: SOLPSSimulation instance.
     :param ndarray poloidal_flux: Poloidal flux of species in s-1. Must be a 3 dimensional array of
                                   shape (num_species, mesh.ny, mesh.nx).
@@ -940,7 +943,7 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     # Obtaining toroidal velocity
     bmagn = np.sqrt((b * b).sum(0))
     toroidal_projection = parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]
-    # toroidal velocity is undefined without toroidal field, set to zero
+    # toroidal velocity is undetermined without toroidal field, set to zero by convention
     vcyl[:, 1] = np.divide(toroidal_projection, b[1], out=np.zeros_like(toroidal_projection), where=(b[1] != 0))
 
     return vcyl
@@ -949,6 +952,9 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
 def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     """
     Calculates velocities of neutral atoms using Eirene particle fluxes defined at cell centre.
+
+    The toroidal velocity cannot be obtained from the parallel velocity in the cells where the toroidal
+    magnetic field is zero. It is set to zero in these cells by convention.
 
     :param SOLPSSimulation sim: SOLPSSimulation instance.
     :param ndarray poloidal_flux: Poloidal flux of atoms in m-2 s-1. Must be a 3 dimensional array of
@@ -998,7 +1004,7 @@ def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     # Obtaining toroidal velocity
     bmagn = np.sqrt((b * b).sum(0))
     toroidal_projection = parallel_velocity * bmagn - vcyl[:, 0] * b[0] - vcyl[:, 2] * b[2]
-    # toroidal velocity is undefined without toroidal field, set to zero
+    # toroidal velocity is undetermined without toroidal field, set to zero by convention
     vcyl[:, 1] = np.divide(toroidal_projection, b[1], out=np.zeros_like(toroidal_projection), where=(b[1] != 0))
 
     return vcyl
