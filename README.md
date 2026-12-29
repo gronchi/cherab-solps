@@ -5,6 +5,7 @@ Cherab add-on module for SOLPS simulations.
 This module enables the creation of Cherab plasma objects from SOLPS simulations.
 Several SOLPS output formats are supported.
 Please see the examples in the [demos](demos) directory for an illustration of how to use the module.
+Simulations on both rectangular and unstructured (Wide Grid) meshes are supported.
 
 ## Installation
 
