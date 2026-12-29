@@ -19,5 +19,7 @@
 
 from .solps_2d_functions import SOLPSFunction2D, SOLPSVectorFunction2D
 from .mesh_geometry import SOLPSMesh
+from .wide_grid_mesh import WideGridMesh
 from .solps_plasma import SOLPSSimulation
 from .formats import load_solps_from_raw_output, load_solps_from_mdsplus, load_solps_from_balance
+from .formats import load_solps_from_wide_grid, load_wide_grid_mesh

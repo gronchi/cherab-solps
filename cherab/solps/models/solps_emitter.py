@@ -24,7 +24,7 @@ from raysect.primitive import Cylinder, Subtract
 from cherab.core.math.mappers import AxisymmetricMapper
 from cherab.tools.emitters import RadiationFunction
 
-from cherab.solps import SOLPSMesh, SOLPSFunction2D
+from cherab.solps import SOLPSMesh, WideGridMesh, SOLPSFunction2D
 
 
 def make_solps_emitter(solps_mesh, radiation_function, parent=None, step=0.01):
@@ -39,8 +39,8 @@ def make_solps_emitter(solps_mesh, radiation_function, parent=None, step=0.01):
     :rtype: Primitive
     """
 
-    if not isinstance(solps_mesh, SOLPSMesh):
-        raise TypeError('Argument solps_mesh must be a SOLPSMesh instance.')
+    if not isinstance(solps_mesh, (SOLPSMesh, WideGridMesh)):
+        raise TypeError('Argument solps_mesh must be a SOLPSMesh or WideGridMesh instance.')
     if not isinstance(radiation_function, SOLPSFunction2D):
         raise TypeError('Argument radiation_function must be a SOLPSFunction2D instance.')
 

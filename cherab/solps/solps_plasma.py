@@ -30,22 +30,29 @@ from cherab.core import Plasma, Species, Maxwellian
 from cherab.core.math.function import ConstantVector3D
 from cherab.core.math.mappers import AxisymmetricMapper, VectorAxisymmetricMapper
 from cherab.core.atomic.elements import lookup_isotope, lookup_element
+from cherab.core.utility import PhotonToJ
 
 # This SOLPS package imports
 from cherab.solps.eirene import Eirene
 from .solps_2d_functions import SOLPSFunction2D, SOLPSVectorFunction2D
 from .mesh_geometry import SOLPSMesh
+from .wide_grid_mesh import WideGridMesh
+from .wide_grid_velocity import b2_wide_grid_velocity, eirene_wide_grid_velocity
 
 
 class SOLPSSimulation:
+    """Structured or Wide Grid simulation. Wide Grid fields use physical cell IDs
+    along their last axis. Vector fields may be cylindrical or, where a complete
+    basis exists, expressed in SOLPS coordinates.
+    """
 
     def __init__(self, mesh, species_list):
 
         # Mesh and species_list cannot be changed after initialisation
-        if isinstance(mesh, SOLPSMesh):
+        if isinstance(mesh, (SOLPSMesh, WideGridMesh)):
             self._mesh = mesh
         else:
-            raise ValueError('Argument "mesh" must be a SOLPSMesh instance.')
+            raise ValueError('Argument "mesh" must be a SOLPSMesh or WideGridMesh instance.')
 
         if not len(species_list):
             raise ValueError('Argument "species_list" must contain at least one species.')
@@ -53,15 +60,59 @@ class SOLPSSimulation:
 
         self._initial_setup()
 
+    @property
+    def _grid_shape(self):
+        return self.mesh.grid_shape
+
+    def _interpolation_data(self, value):
+        # A view preserves in-place changes to the input buffers, as in the structured path.
+        return value[..., None] if isinstance(self.mesh, WideGridMesh) else value
+
+    def _scalar_function(self, value):
+        return SOLPSFunction2D.instance(self._inside_mesh, self._interpolation_data(value))
+
+    def _vector_function(self, value):
+        return SOLPSVectorFunction2D.instance(self._sample_vector_f2d, self._interpolation_data(value))
+
+    def _to_cylindrical(self, native):
+        """Map one native (p, r, tor) field to Cherab (R, phi, Z)."""
+        result = np.empty(native.shape)
+        result[1] = -native[2]
+        result[[0, 2]] = self.mesh.to_cartesian(native[:2])
+        return result
+
+    @property
+    def _has_native_basis(self):
+        return not isinstance(self.mesh, WideGridMesh) or self.mesh.has_poloidal_basis
+
+    def _to_native(self, cylindrical):
+        """A mesh without a defined poloidal basis retains cylindrical data only."""
+        if not self._has_native_basis:
+            return None
+        result = np.empty(cylindrical.shape)
+        result[2] = -cylindrical[1]
+        result[:2] = self.mesh.to_poloidal(cylindrical[[0, 2]])
+        return result
+
+    def _set_species_vectors(self, cylindrical, native):
+        self._velocities_cylindrical = cylindrical
+        self._velocities = native
+        self._velocities_cylindrical_f2d = {}
+        self._velocities_cartesian = {}
+        for k, sp in enumerate(self._species_list):
+            f = self._vector_function(cylindrical[k])
+            self._velocities_cylindrical_f2d[k] = self._velocities_cylindrical_f2d[sp] = f
+            self._velocities_cartesian[k] = self._velocities_cartesian[sp] = VectorAxisymmetricMapper(f)
+
     def _initial_setup(self):
 
         # Make Mesh Interpolator function for inside/outside mesh test.
-        inside_outside_data = np.ones((self._mesh.ny, self._mesh.nx))
+        inside_outside_data = self._interpolation_data(np.ones(self._grid_shape))
         self._inside_mesh = SOLPSFunction2D(self._mesh.vertex_coordinates, self._mesh.triangles,
                                             self._mesh.triangle_to_grid_map, inside_outside_data)
 
         # Creating a sample SOLPSVectorFunction2D for KDtree to use later
-        sample_vector = np.ones((3, self._mesh.ny, self._mesh.nx))
+        sample_vector = self._interpolation_data(np.ones((3, *self._grid_shape)))
         self._sample_vector_f2d = SOLPSVectorFunction2D(self._mesh.vertex_coordinates, self._mesh.triangles,
                                                         self._mesh.triangle_to_grid_map, sample_vector)
 
@@ -106,6 +157,7 @@ class SOLPSSimulation:
         self._eirene_model = None
         self._b2_model = None
         self._eirene = None
+        self.balance_metadata = {}
 
     @property
     def mesh(self):
@@ -135,7 +187,7 @@ class SOLPSSimulation:
     def electron_temperature(self):
         """
         Simulated electron temperatures at each mesh cell.
-        Array of shape (ny, nx).
+        Array of shape (ny, nx) or (nci,) on Wide Grids.
         :return:
         """
         return self._electron_temperature
@@ -161,16 +213,16 @@ class SOLPSSimulation:
     @electron_temperature.setter
     def electron_temperature(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("electron_temperature", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("electron_temperature", value, self._grid_shape)
         self._electron_temperature = value
-        self._electron_temperature_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._electron_temperature_f2d = self._scalar_function(value)
         self._electron_temperature_f3d = AxisymmetricMapper(self._electron_temperature_f2d)
 
     @property
     def ion_temperature(self):
         """
         Simulated ion temperatures at each mesh cell.
-        Array of shape (ny, nx).
+        Array of shape (ny, nx) or (nci,) on Wide Grids.
         :return:
         """
         return self._ion_temperature
@@ -196,16 +248,16 @@ class SOLPSSimulation:
     @ion_temperature.setter
     def ion_temperature(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("ion_temperature", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("ion_temperature", value, self._grid_shape)
         self._ion_temperature = value
-        self._ion_temperature_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._ion_temperature_f2d = self._scalar_function(value)
         self._ion_temperature_f3d = AxisymmetricMapper(self._ion_temperature_f2d)
 
     @property
     def neutral_temperature(self):
         """
         Simulated neutral atom (effective) temperatures at each mesh cell.
-        Array of shape (na, ny, nx).
+        Array of shape (na, ny, nx) or (na, nci) on Wide Grids.
         :return:
         """
         return self._neutral_temperature
@@ -235,12 +287,12 @@ class SOLPSSimulation:
     @neutral_temperature.setter
     def neutral_temperature(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("neutral_temperature", value, (len(self._neutral_list), self.mesh.ny, self.mesh.nx))
+        _check_shape("neutral_temperature", value, (len(self._neutral_list), *self._grid_shape))
         self._neutral_temperature = value
         self._neutral_temperature_f2d = {}
         self._neutral_temperature_f3d = {}
         for k, sp in enumerate(self._neutral_list):
-            self._neutral_temperature_f2d[k] = SOLPSFunction2D.instance(self._inside_mesh, value[k])
+            self._neutral_temperature_f2d[k] = self._scalar_function(value[k])
             self._neutral_temperature_f2d[sp] = self._neutral_temperature_f2d[k]
             self._neutral_temperature_f3d[k] = AxisymmetricMapper(self._neutral_temperature_f2d[k])
             self._neutral_temperature_f3d[sp] = self._neutral_temperature_f3d[k]
@@ -249,7 +301,7 @@ class SOLPSSimulation:
     def electron_density(self):
         """
         Simulated electron densities at each mesh cell.
-        Array of shape (ny, nx)
+        Array of shape (ny, nx) or (nci,) on Wide Grids
         :return:
         """
         return self._electron_density
@@ -275,16 +327,16 @@ class SOLPSSimulation:
     @electron_density.setter
     def electron_density(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("electron_density", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("electron_density", value, self._grid_shape)
         self._electron_density = value
-        self._electron_density_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._electron_density_f2d = self._scalar_function(value)
         self._electron_density_f3d = AxisymmetricMapper(self._electron_density_f2d)
 
     @property
     def electron_velocities(self):
         """
         Electron velocities in poloidal coordinates (e_pol, e_rad, e_tor) at each mesh cell.
-        Array of shape (3, ny, nx):
+        Array of shape (3, ny, nx) or (3, nci) on Wide Grids:
         [0, :, :] - poloidal, [1, :, :] - radial, [2, :, :] - toroidal.
         :return:
         """
@@ -293,23 +345,18 @@ class SOLPSSimulation:
     @electron_velocities.setter
     def electron_velocities(self, value):
         value = np.asarray(value, dtype=np.float64)
-        _check_shape("electron_velocities", value, (3, self.mesh.ny, self.mesh.nx))
-
-        # Converting to cylindrical coordinates
-        velocities_cylindrical = np.zeros(value.shape)
-        velocities_cylindrical[1] = -value[2]
-        velocities_cylindrical[[0, 2]] = self.mesh.to_cartesian(value[:2])
+        _check_shape("electron_velocities", value, (3, *self._grid_shape))
 
         self._electron_velocities = value
-        self._electron_velocities_cylindrical = velocities_cylindrical
-        self._electron_velocities_cylindrical_f2d = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, velocities_cylindrical)
+        self._electron_velocities_cylindrical = self._to_cylindrical(value)
+        self._electron_velocities_cylindrical_f2d = self._vector_function(self._electron_velocities_cylindrical)
         self._electron_velocities_cartesian = VectorAxisymmetricMapper(self._electron_velocities_cylindrical_f2d)
 
     @property
     def electron_velocities_cylindrical(self):
         """
         Electron velocities in cylindrical coordinates (R, phi, Z) at each mesh cell.
-        Array of shape (3, ny, nx): [0, :, :] - R, [1, :, :] - phi, [2, :, :] - Z.
+        Array of shape (3, ny, nx) or (3, nci) on Wide Grids: [0, :, :] - R, [1, :, :] - phi, [2, :, :] - Z.
         :return:
         """
         return self._electron_velocities_cylindrical
@@ -317,16 +364,11 @@ class SOLPSSimulation:
     @electron_velocities_cylindrical.setter
     def electron_velocities_cylindrical(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("electron_velocities_cylindrical", value, (3, self.mesh.ny, self.mesh.nx))
+        _check_shape("electron_velocities_cylindrical", value, (3, *self._grid_shape))
 
-        # Converting to poloidal coordinates
-        velocities = np.zeros(value.shape)
-        velocities[2] = -value[1]
-        velocities[:2] = self.mesh.to_poloidal(value[[0, 2]])
-
+        self._electron_velocities = self._to_native(value)
         self._electron_velocities_cylindrical = value
-        self._electron_velocities = velocities
-        self._electron_velocities_cylindrical_f2d = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, value)
+        self._electron_velocities_cylindrical_f2d = self._vector_function(self._electron_velocities_cylindrical)
         self._electron_velocities_cartesian = VectorAxisymmetricMapper(self._electron_velocities_cylindrical_f2d)
 
     @property
@@ -351,7 +393,7 @@ class SOLPSSimulation:
     def species_density(self):
         """
         Simulated species densities at each mesh cell.
-        Array of shape (ns, ny, nx).
+        Array of shape (ns, ny, nx) or (ns, nci) on Wide Grids.
         :return:
         """
         return self._species_density
@@ -381,12 +423,12 @@ class SOLPSSimulation:
     @species_density.setter
     def species_density(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("species_density", value, (len(self._species_list), self.mesh.ny, self.mesh.nx))
+        _check_shape("species_density", value, (len(self._species_list), *self._grid_shape))
         self._species_density = value
         self._species_density_f2d = {}
         self._species_density_f3d = {}
         for k, sp in enumerate(self._species_list):
-            self._species_density_f2d[k] = SOLPSFunction2D.instance(self._inside_mesh, value[k])
+            self._species_density_f2d[k] = self._scalar_function(value[k])
             self._species_density_f2d[sp] = self._species_density_f2d[k]
             self._species_density_f3d[k] = AxisymmetricMapper(self._species_density_f2d[k])
             self._species_density_f3d[sp] = self._species_density_f3d[k]
@@ -395,7 +437,7 @@ class SOLPSSimulation:
     def velocities(self):
         """
         Species velocities in poloidal coordinates (e_pol, e_rad, e_tor) at each mesh cell.
-        Array of shape (ns, 3, ny, nx):
+        Array of shape (ns, 3, ny, nx) or (ns, 3, nci) on Wide Grids:
         [:, 0, :, :] - poloidal, [:, 1, :, :] - radial, [:, 2, :, :] - toroidal.
         :return:
         """
@@ -404,29 +446,15 @@ class SOLPSSimulation:
     @velocities.setter
     def velocities(self, value):
         value = np.asarray(value, dtype=np.float64)
-        _check_shape("velocities", value, (len(self.species_list), 3, self.mesh.ny, self.mesh.nx))
+        _check_shape("velocities", value, (len(self.species_list), 3, *self._grid_shape))
 
-        # Converting to cylindrical coordinates
-        velocities_cylindrical = np.zeros(value.shape)
-        velocities_cylindrical[:, 1] = -value[:, 2]
-        for k in range(value.shape[0]):
-            velocities_cylindrical[k, [0, 2]] = self.mesh.to_cartesian(value[k, :2])
-
-        self._velocities = value
-        self._velocities_cylindrical = velocities_cylindrical
-        self._velocities_cylindrical_f2d = {}
-        self._velocities_cartesian = {}
-        for k, sp in enumerate(self._species_list):
-            self._velocities_cylindrical_f2d[k] = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, velocities_cylindrical[k])
-            self._velocities_cylindrical_f2d[sp] = self._velocities_cylindrical_f2d[k]
-            self._velocities_cartesian[k] = VectorAxisymmetricMapper(self._velocities_cylindrical_f2d[k])
-            self._velocities_cartesian[sp] = self._velocities_cartesian[k]
+        self._set_species_vectors(np.stack([self._to_cylindrical(field) for field in value]), value)
 
     @property
     def velocities_cylindrical(self):
         """
         Species velocities in cylindrical coordinates (R, phi, Z) at each mesh cell.
-        Array of shape (ns, 3, ny, nx): [:, 0, :, :] - R, [:, 1, :, :] - phi, [:, 2, :, :] - Z.
+        Array of shape (ns, 3, ny, nx) or (ns, 3, nci) on Wide Grids: [:, 0, :, :] - R, [:, 1, :, :] - phi, [:, 2, :, :] - Z.
         :return:
         """
         return self._velocities_cylindrical
@@ -434,23 +462,12 @@ class SOLPSSimulation:
     @velocities_cylindrical.setter
     def velocities_cylindrical(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("velocities_cylindrical", value, (len(self.species_list), 3, self.mesh.ny, self.mesh.nx))
+        _check_shape("velocities_cylindrical", value, (len(self.species_list), 3, *self._grid_shape))
 
-        # Converting to poloidal coordinates
-        velocities = np.zeros(value.shape)
-        velocities[:, 2] = -value[:, 1]
-        for k in range(value.shape[0]):
-            velocities[k, :2] = self.mesh.to_poloidal(value[k, [0, 2]])
-
-        self._velocities_cylindrical = value
-        self._velocities = velocities
-        self._velocities_cylindrical_f2d = {}
-        self._velocities_cartesian = {}
-        for k, sp in enumerate(self._species_list):
-            self._velocities_cylindrical_f2d[k] = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, value[k])
-            self._velocities_cylindrical_f2d[sp] = self._velocities_cylindrical_f2d[k]
-            self._velocities_cartesian[k] = VectorAxisymmetricMapper(self._velocities_cylindrical_f2d[k])
-            self._velocities_cartesian[sp] = self._velocities_cartesian[k]
+        native = None
+        if self._has_native_basis:
+            native = np.stack([self._to_native(field) for field in value])
+        self._set_species_vectors(value, native)
 
     @property
     def velocities_cylindrical_f2d(self):
@@ -494,7 +511,7 @@ class SOLPSSimulation:
     def total_radiation(self):
         """
         Total radiation at each mesh cell.
-        Array of shape (ny, nx).
+        Array of shape (ny, nx) or (nci,) on Wide Grids.
 
         This is not calculated from the CHERAB emission models, instead it comes from the SOLPS output data.
         Is calculated from the sum of all integrated line emission and all Bremmstrahlung.
@@ -524,16 +541,16 @@ class SOLPSSimulation:
     @total_radiation.setter
     def total_radiation(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("total_radiation", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("total_radiation", value, self._grid_shape)
         self._total_radiation = value
-        self._total_radiation_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._total_radiation_f2d = self._scalar_function(value)
         self._total_radiation_f3d = AxisymmetricMapper(self._total_radiation_f2d)
 
     @property
     def halpha_mol_radiation(self):
         """
         Molecular H-alpha radiation at each mesh cell.
-        Array of shape (ny, nx).
+        Array of shape (ny, nx) or (nci,) on Wide Grids.
 
         This is calculated with a built-in EIRENE collissional radiative model (CRM).
         Final output is in W m-3.
@@ -562,16 +579,16 @@ class SOLPSSimulation:
     @halpha_mol_radiation.setter
     def halpha_mol_radiation(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("halpha_mol_radiation", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("halpha_mol_radiation", value, self._grid_shape)
         self._halpha_mol_radiation = value
-        self._halpha_mol_radiation_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._halpha_mol_radiation_f2d = self._scalar_function(value)
         self._halpha_mol_radiation_f3d = AxisymmetricMapper(self._halpha_mol_radiation_f2d)
 
     @property
     def halpha_total_radiation(self):
         """
         Total (molecular + atomic) H-alpha radiation at each mesh cell.
-        Array of shape (ny, nx).
+        Array of shape (ny, nx) or (nci,) on Wide Grids.
 
         This is calculated with a built-in EIRENE collissional radiative model (CRM).
         Final output is in W m-3.
@@ -600,16 +617,16 @@ class SOLPSSimulation:
     @halpha_total_radiation.setter
     def halpha_total_radiation(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("halpha_total_radiation", value, (self.mesh.ny, self.mesh.nx))
+        _check_shape("halpha_total_radiation", value, self._grid_shape)
         self._halpha_total_radiation = value
-        self._halpha_total_radiation_f2d = SOLPSFunction2D.instance(self._inside_mesh, value)
+        self._halpha_total_radiation_f2d = self._scalar_function(value)
         self._halpha_total_radiation_f3d = AxisymmetricMapper(self._halpha_total_radiation_f2d)
 
     @property
     def b_field(self):
         """
         Magnetic B field in poloidal coordinates (e_pol, e_rad, e_tor) at each mesh cell.
-        Array of shape (3, ny, nx): [0, :, :] - poloidal, [1, :, :] - radial, [2, :, :] - toroidal.
+        Array of shape (3, ny, nx) or (3, nci) on Wide Grids: [0, :, :] - poloidal, [1, :, :] - radial, [2, :, :] - toroidal.
         """
 
         return self._b_field
@@ -617,23 +634,18 @@ class SOLPSSimulation:
     @b_field.setter
     def b_field(self, value):
         value = np.asarray(value, dtype=np.float64)
-        _check_shape("b_field", value, (3, self.mesh.ny, self.mesh.nx))
+        _check_shape("b_field", value, (3, *self._grid_shape))
 
-        # Converting to cylindrical system
-        b_field_cylindrical = np.zeros(value.shape)
-        b_field_cylindrical[1] = -value[2]
-        b_field_cylindrical[[0, 2]] = self.mesh.to_cartesian(value[:2])
-
-        self._b_field_cylindrical = b_field_cylindrical
         self._b_field = value
-        self._b_field_cylindrical_f2d = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, b_field_cylindrical)
+        self._b_field_cylindrical = self._to_cylindrical(value)
+        self._b_field_cylindrical_f2d = self._vector_function(self._b_field_cylindrical)
         self._b_field_cartesian = VectorAxisymmetricMapper(self._b_field_cylindrical_f2d)
 
     @property
     def b_field_cylindrical(self):
         """
-        Magnetic B field in poloidal coordinates (R, phi, Z) at each mesh cell.
-        Array of shape (3, ny, nx): [0, :, :] - R, [1, :, :] - phi, [2, :, :] - Z.
+        Magnetic B field in cylindrical coordinates (R, phi, Z) at each mesh cell.
+        Array of shape (3, ny, nx) or (3, nci) on Wide Grids: [0, :, :] - R, [1, :, :] - phi, [2, :, :] - Z.
         """
 
         return self._b_field_cylindrical
@@ -659,16 +671,11 @@ class SOLPSSimulation:
     @b_field_cylindrical.setter
     def b_field_cylindrical(self, value):
         value = np.ascontiguousarray(value, dtype=np.float64)
-        _check_shape("b_field_cylindrical", value, (3, self.mesh.ny, self.mesh.nx))
+        _check_shape("b_field_cylindrical", value, (3, *self._grid_shape))
 
-        # Converting to poloidal system
-        b_field = np.zeros(value.shape)
-        b_field[2] = -value[1]
-        b_field[:2] = self.mesh.to_poloidal(value[[0, 2]])
-
-        self._b_field = b_field
+        self._b_field = self._to_native(value)
         self._b_field_cylindrical = value
-        self._b_field_cylindrical_f2d = SOLPSVectorFunction2D.instance(self._sample_vector_f2d, value)
+        self._b_field_cylindrical_f2d = self._vector_function(self._b_field_cylindrical)
         self._b_field_cartesian = VectorAxisymmetricMapper(self._b_field_cylindrical_f2d)
 
     @property
@@ -705,7 +712,9 @@ class SOLPSSimulation:
             'b_field_cylindrical': self._b_field_cylindrical,
             'eirene_model': self._eirene_model,
             'b2_model': self._b2_model,
-            'eirene': self._eirene
+            'eirene': self._eirene,
+            'balance_metadata': self.balance_metadata,
+            'velocity_reconstruction': getattr(self, 'velocity_reconstruction', {})
         }
         return state
 
@@ -713,6 +722,8 @@ class SOLPSSimulation:
         self._mesh = state['mesh']
         self._species_list = state['species_list']
         self._initial_setup()
+        self.balance_metadata = state.get('balance_metadata', {})
+        self.velocity_reconstruction = state.get('velocity_reconstruction', {})
         if state['electron_temperature'] is not None:
             self.electron_temperature = state['electron_temperature']  # will create _f2d() and _f3d()
         if state['ion_temperature'] is not None:
@@ -839,6 +850,19 @@ def _check_shape(name, value, shape):
         raise ValueError('Shape of "{0}": {1} mismatch the shape of SOLPS grid: {2}.'.format(name, value.shape, shape))
 
 
+def effective_halpha_photon_energy(species_density, hydrogen_neutrals, atomic_data):
+    """Density-weighted H-alpha photon energy for either grid representation."""
+    total_hydrogen_density = species_density[list(hydrogen_neutrals.values())].sum(0)
+    effective_energy = 0
+    for isotope, i in hydrogen_neutrals.items():
+        wavelength = atomic_data.wavelength(isotope, 0, (3, 2))
+        fraction = np.divide(species_density[i], total_hydrogen_density,
+                             out=np.zeros_like(total_hydrogen_density),
+                             where=(total_hydrogen_density > 0))
+        effective_energy += PhotonToJ.to(fraction, wavelength)
+    return effective_energy
+
+
 def prefer_element(isotope):
     """
     Return Element instance, if the element of this isotope has the same mass number.
@@ -885,7 +909,7 @@ def split_b2_flux(flux, num_species, ny, nx):
     raise ValueError('Unsupported shape of B2 particle flux array: {}.'.format(flux.shape))
 
 
-def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
+def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity, *, density_with_guards=None):
     """
     Calculates velocities of all species at cell centres using B2 particle fluxes defined
     at cell faces.
@@ -895,6 +919,9 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     Note that the diamagnetic contribution to B2 fluxes may exclude the divergence-free part
     of the diamagnetic flow, which does not affect the particle balance but shifts spectral lines.
 
+    On Wide Grids, the velocities are calculated with the interpolation weights and signed face areas of B2.5, see
+    :func:`cherab.solps.wide_grid_velocity.b2_wide_grid_velocity`. The next paragraph applies to rectangular grids only.
+
     Faces without a neighbouring cell are assumed to carry no particle flux and are excluded
     from the reconstruction.
 
@@ -903,17 +930,27 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
 
     :param SOLPSSimulation sim: SOLPSSimulation instance.
     :param ndarray poloidal_flux: Poloidal flux of species in s-1. Must be a 3 dimensional array of
-                                  shape (num_species, mesh.ny, mesh.nx).
+                                  shape (num_species, mesh.ny, mesh.nx),
+                                  or an array of shape (num_species, mesh.nfc) on Wide Grids.
     :param ndarray radial_flux: Radial flux of species in s-1. Must be a 3 dimensional array of
-                                shape (num_species, mesh.ny, mesh.nx).
+                                shape (num_species, mesh.ny, mesh.nx),
+                                or an array of shape (num_species, mesh.nfc) on Wide Grids.
     :param ndarray parallel_velocity: Parallel velocity of species in m/s. Must be a 3 dimensional
-                                      array of shape (num_species, mesh.ny, mesh.nx).
+                                      array of shape (num_species, mesh.ny, mesh.nx),
+                                      or an array of shape (num_species, mesh.nci) on Wide Grids.
                                       Parallel velocity is a velocity projection on magnetic
                                       field direction.
+    :param ndarray density_with_guards: Densities of species in m-3 including the guard cells.
+                                        Array of shape (num_species, mesh.ncv).
+                                        Required on Wide Grids and not used on rectangular grids.
 
     :return ndarray: Velocities of all species in cylindrical coordinates.
-                     Array of shape (num_species, 3, mesh.ny, mesh.nx).
+                     Array of shape (num_species, 3, mesh.ny, mesh.nx),
+                     or (num_species, 3, mesh.nci) on Wide Grids.
     """
+    if isinstance(sim.mesh, WideGridMesh):
+        return b2_wide_grid_velocity(sim, poloidal_flux, radial_flux, parallel_velocity, density_with_guards)
+
     if sim.b_field_cylindrical is None:
         raise RuntimeError('Attribute "b_field_cylindrical" is not set.')
     if sim.species_density is None:
@@ -1010,9 +1047,14 @@ def b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
     return vcyl
 
 
-def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
+def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity=None, *, toroidal_flux=None):
     """
     Calculates velocities of neutral atoms using Eirene particle fluxes defined at cell centre.
+
+    On Wide Grids, the poloidal direction is the direction of the magnetic field in the RZ-plane, see
+    :func:`cherab.solps.wide_grid_velocity.eirene_wide_grid_velocity`. The toroidal velocity is calculated from
+    toroidal_flux or parallel_velocity, if one of them is given, and is zero otherwise.
+    The next paragraphs apply to rectangular grids only.
 
     The toroidal velocity is reconstructed using the B2 fluid-neutral parallel velocity, rather than
     the independent Eirene toroidal particle flux. This approximation may not reproduce the kinetic
@@ -1023,17 +1065,30 @@ def eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity):
 
     :param SOLPSSimulation sim: SOLPSSimulation instance.
     :param ndarray poloidal_flux: Poloidal flux of atoms in m-2 s-1. Must be a 3 dimensional array of
-                                  shape (num_atoms, mesh.ny, mesh.nx).
+                                  shape (num_atoms, mesh.ny, mesh.nx),
+                                  or an array of shape (num_atoms, mesh.nci) on Wide Grids.
     :param ndarray radial_flux: Flux of atoms perpendicular to the poloidal direction in m-2 s-1.
-                                Must be a 3 dimensional array of shape (num_atoms, mesh.ny, mesh.nx).
+                                Must be a 3 dimensional array of shape (num_atoms, mesh.ny, mesh.nx),
+                                or an array of shape (num_atoms, mesh.nci) on Wide Grids.
     :param ndarray parallel_velocity: Parallel velocity of atoms in m/s. Must be a 3 dimensional
                                       array of shape (num_atoms, mesh.ny, mesh.nx).
                                       Parallel velocity is a velocity projection on magnetic
-                                      field direction.
+                                      field direction. Optional on Wide Grids.
+    :param ndarray toroidal_flux: Toroidal flux of atoms in m-2 s-1 with the sign convention of Eirene.
+                                  Array of shape (num_atoms, mesh.nci). Supported on Wide Grids only.
 
     :return ndarray: Velocities of neutral atoms in cylindrical coordinates.
-                     Array of shape (num_atoms, 3, mesh.ny, mesh.nx).
+                     Array of shape (num_atoms, 3, mesh.ny, mesh.nx),
+                     or (num_atoms, 3, mesh.nci) on Wide Grids.
     """
+    if isinstance(sim.mesh, WideGridMesh):
+        return eirene_wide_grid_velocity(sim, poloidal_flux, radial_flux, parallel_velocity, toroidal_flux)
+
+    if toroidal_flux is not None:
+        raise ValueError('Argument "toroidal_flux" is supported on Wide Grids only.')
+    if parallel_velocity is None:
+        raise ValueError('Argument "parallel_velocity" is required on rectangular grids.')
+
     if sim.b_field_cylindrical is None:
         raise RuntimeError('Attribute "b_field_cylindrical" is not set.')
     if sim.species_density is None:

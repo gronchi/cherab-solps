@@ -27,16 +27,25 @@ from cherab.openadas import OpenADAS
 
 from cherab.solps.eirene import load_fort44_file
 from cherab.solps.b2.parse_b2_block_file import load_b2f_file
+from cherab.solps.b2.wide_grid import is_wide_grid
 from cherab.solps.mesh_geometry import SOLPSMesh
 from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity, split_b2_flux
+
+from . import _common
+from .wide_grid import load_solps_from_wide_grid
 
 
 # Code based on script by Felix Reimold (2016)
 def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=None,
                                b2_state_file_path=None, b2_plasma_file_path=None,
-                               eirene_fort44_file_path=None, atomic_data=None):
+                               eirene_fort44_file_path=None, atomic_data=None, *,
+                               wide_grid_face_density=None, eirene_toroidal_flux=None,
+                               velocity_mode='transport', bulk_drifts=None,
+                               bulk_perpendicular_velocity=None, eirene_fort31_file_path=None):
     """
-    Load a SOLPS simulation from raw SOLPS output files.
+    Load a structured or Wide Grid SOLPS simulation from raw SOLPS output files.
+    The geometry header selects the format automatically. Wide Grid data are
+    returned on a one-dimensional physical-cell axis; guard cells are excluded.
 
     Relevant files are:
     * mesh description file (b2fgmtry)
@@ -53,7 +62,8 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
     :param bool debug: A flag for displaying textual debugging information when parsing
                        the SOLPS files. Defaults to False.
     :param str mesh_file_path: String path to mesh description file (b2fgmtry).
-                               Defaults to '{simulation_path}/b2fgmtry' if None.
+                               Defaults to '{simulation_path}/b2fgmtry' if None,
+                               or to '{simulation_path}/../baserun/b2fgmtry' if the former does not exist.
     :param str b2_state_file_path: String path to B2 plasma state file (b2fstate).
                                    Defaults to '{simulation_path}/b2fstate' if None.
     :param str b2_plasma_file_path: String path to formatted B2 plasma solution file (b2fplasmf).
@@ -63,21 +73,48 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
     :param AtomicData atomic_data: The atomic data provider. Used here to convert
                                    the radiation density from photons/s/m3 to W/m3.
                                    Defaults to `OpenADAS()` if None.
+    :param int wide_grid_face_density: Wide Grid only; 0 for inverse-volume
+                                       face density, 1 for arithmetic mean.
+                                       None reads b2mn.dat and defaults to 0.
+    :param ndarray eirene_toroidal_flux: Optional native EIRENE toroidal particle
+                                       flux in m^-2 s^-1, ordered by B2 neutral
+                                       species, (nneutral,nci) or (nneutral,ncv).
+
+    :param str velocity_mode: Wide Grid ions only. 'transport' (default) uses
+        particle flux and ua. 'bulk' uses ua and selected face drift speeds.
+        'eirene' reads the signed ion background from a matching fort.31.
+        Electrons and kinetic neutrals retain their separate treatments.
+    :param tuple bulk_drifts: In bulk mode select 'vaecrb' (ExB) and/or
+        'wadia' (diamagnetic). None selects both. Use () for parallel only.
+    :param ndarray bulk_perpendicular_velocity: Optional additional velocity
+        in m/s, (nion, 3, nci), in charged species order and (R, phi, Z).
+    :param str eirene_fort31_file_path: Optional WG ion export path for
+        'eirene'. Defaults beside b2fstate. For balance, supply explicitly.
 
     :rtype: SOLPSSimulation
     """
 
-    mesh_file_path = mesh_file_path or os.path.join(simulation_path, 'b2fgmtry')
+    mesh_file_path = mesh_file_path or _common.geometry_path(simulation_path)
     b2_state_file_path = b2_state_file_path or os.path.join(simulation_path, 'b2fstate')
     b2_plasma_file_path = b2_plasma_file_path or os.path.join(simulation_path, 'b2fplasmf')
     eirene_fort44_file_path = eirene_fort44_file_path or os.path.join(simulation_path, 'fort.44')
 
     if not os.path.isfile(mesh_file_path):
         raise RuntimeError("No B2 mesh description file ({}) found.".format(mesh_file_path))
-    _, _, geom_data_dict = load_b2f_file(mesh_file_path, debug=debug)
-
     if not os.path.isfile(b2_state_file_path):
         raise RuntimeError("No B2 plasma state file ({}) found.".format(b2_state_file_path))
+
+    if is_wide_grid(mesh_file_path):
+        return load_solps_from_wide_grid(mesh_file_path, b2_state_file_path, b2_plasma_file_path,
+                                         eirene_fort44_file_path, atomic_data, debug,
+                                         wide_grid_face_density, eirene_toroidal_flux,
+                                         velocity_mode=velocity_mode, bulk_drifts=bulk_drifts,
+                                         bulk_perpendicular_velocity=bulk_perpendicular_velocity,
+                                         eirene_fort31_file_path=eirene_fort31_file_path)
+    _common.check_structured_options(velocity_mode, bulk_drifts, bulk_perpendicular_velocity,
+                                     eirene_fort31_file_path)
+
+    _, _, geom_data_dict = load_b2f_file(mesh_file_path, debug=debug)
     header_dict, sim_info_dict, mesh_data_dict = load_b2f_file(b2_state_file_path, debug=debug)
 
     if not os.path.isfile(b2_plasma_file_path):

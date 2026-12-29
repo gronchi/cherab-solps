@@ -152,6 +152,12 @@ class SOLPSMesh:
         self._triangle_to_grid_map[::2, 1] = xm.flatten()
         self._triangle_to_grid_map[1::2] = self._triangle_to_grid_map[::2]
 
+    grid_type = "structured"
+
+    @property
+    def grid_shape(self):
+        return (self.ny, self.nx)
+
     @property
     def nx(self):
         """Number of grid cells in the poloidal direction."""

@@ -28,8 +28,15 @@ from cherab.core.atomic.elements import lookup_isotope
 from cherab.solps.mesh_geometry import SOLPSMesh
 from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity, split_b2_flux
 
+from . import _common
+from .wide_grid import load_wide_grid_from_balance
 
-def load_solps_from_balance(balance_filename):
+
+def load_solps_from_balance(balance_filename, *, mesh_file_path=None, wide_grid_face_density=None,
+                            eirene_toroidal_flux=None,
+                            velocity_mode='transport', bulk_drifts=None,
+                            bulk_perpendicular_velocity=None, eirene_fort31_file_path=None,
+                            balance_flux='auto', balance_radiation='auto'):
     """
     Load a SOLPS simulation from SOLPS balance.nc output files.
 
@@ -37,13 +44,50 @@ def load_solps_from_balance(balance_filename):
     if they are available. Otherwise, and always for the part calculated by EIRENE, it is estimated from
     the electron energy losses and the ionisation sources. The estimate is supported for hydrogen isotopes
     only and can differ considerably from the actual radiated power. The attribute `total_radiation`
-    is not set if the estimate is not possible.
+    is not set if the estimate is not possible. This paragraph applies to rectangular grids,
+    see balance_radiation for Wide Grids.
+
+    Rectangular grids and Wide Grids are recognised automatically.
+
+    :param str balance_filename: String path to balance.nc file.
+    :param str mesh_file_path: Wide Grid only. String path to the matching mesh description file (b2fgmtry),
+        which provides the interpolation weights that are not saved in balance.nc.
+        By default, it is searched for next to balance.nc and in ../baserun.
+    :param int wide_grid_face_density: Wide Grid only. See `load_solps_from_raw_output()`.
+    :param ndarray eirene_toroidal_flux: Wide Grid only. See `load_solps_from_raw_output()`.
+    :param str balance_flux: Wide Grid only. Prefer fna_tot or fna. 'auto' permits
+        complete drift-free estimates, 'total' disables estimates and
+        'components' also permits drift estimates when totals are absent.
+    :param str balance_radiation: Wide Grid only. 'auto' uses separate sinks.
+        'legacy' requests hydrogenic rectangular accounting. 'off' skips it.
+    :param str velocity_mode: Wide Grid ions only. 'transport' (default) uses
+        particle flux and ua. 'bulk' uses ua and selected face drift speeds.
+        'eirene' reads the signed ion background from a matching fort.31.
+        Electrons and kinetic neutrals retain their separate treatments.
+    :param tuple bulk_drifts: In bulk mode select 'vaecrb' (ExB) and/or
+        'wadia' (diamagnetic). None selects both. Use () for parallel only.
+    :param ndarray bulk_perpendicular_velocity: Optional additional velocity
+        in m/s, (nion, 3, nci), in charged species order and (R, phi, Z).
+    :param str eirene_fort31_file_path: Optional WG ion export path for
+        'eirene'. Defaults beside b2fstate. For balance, supply explicitly.
     """
 
     el_charge = constants.elementary_charge
 
     # Open the file
-    with netcdf.netcdf_file(balance_filename, 'r') as fhandle:
+    with netcdf.netcdf_file(balance_filename, 'r', mmap=False) as fhandle:
+
+        if 'cvvxp' in {k.lower() for k in fhandle.variables} and 'nci' in {k.lower() for k in fhandle.dimensions}:
+            return load_wide_grid_from_balance(fhandle, mesh_file_path, wide_grid_face_density,
+                                               eirene_toroidal_flux,
+                                               velocity_mode=velocity_mode, bulk_drifts=bulk_drifts,
+                                               bulk_perpendicular_velocity=bulk_perpendicular_velocity,
+                                               eirene_fort31_file_path=eirene_fort31_file_path,
+                                               balance_flux=balance_flux, balance_radiation=balance_radiation)
+        if balance_flux != 'auto' or balance_radiation != 'auto':
+            raise ValueError('Alternate balance options require a Wide Grid.')
+        _common.check_structured_options(velocity_mode, bulk_drifts, bulk_perpendicular_velocity,
+                                         eirene_fort31_file_path)
 
         # Load SOLPS mesh geometry
         mesh = load_mesh_from_netcdf(fhandle)
