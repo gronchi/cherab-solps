@@ -21,7 +21,7 @@ Release 1.4.0rc1 (unreleased)
 * Load `total_radiation` from raw files of B2 stand-alone simulations.
 * Fix `total_radiation` in `load_solps_from_balance()`: subtract the ionisation energy instead of adding it, count the ion source only, and do not estimate the radiation of impurities.
 * Use separate radiation terms in `load_solps_from_balance()` if they are available.
-* Support SOLPS-ITER Wide Grid (unstructured) simulations in `load_solps_from_raw_output()` and `load_solps_from_balance()`. Add `WideGridMesh`, `plot_polygon_mesh()`, `load_solps_from_wide_grid()` and `load_wide_grid_mesh()`.
+* Support SOLPS-ITER Wide Grid (unstructured) simulations in `load_solps_from_raw_output()` and `load_solps_from_balance()`. Add `WideGridMesh`, `plot_polygon_mesh()` and `load_wide_grid_mesh()`.
 * Search for `b2fgmtry` in `../baserun` if it is not in the simulation directory.
 
 Release 1.3.0 (9 Sep 2025)

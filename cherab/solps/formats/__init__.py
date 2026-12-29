@@ -21,4 +21,4 @@ from .mdsplus import load_solps_from_mdsplus
 from .raw_simulation_files import load_solps_from_raw_output
 from .balance import load_solps_from_balance
 
-from .wide_grid import load_solps_from_wide_grid, load_wide_grid_mesh
+from .wide_grid import load_wide_grid_mesh
