@@ -14,6 +14,10 @@ Release 1.4.0rc1 (unreleased)
 * Fix error message for wrong shape of `neighbiy` and division by zero in the cells with collinear basis vectors in `SOLPSMesh`.
 * Set toroidal velocity to zero instead of infinity in the cells without toroidal magnetic field.
 * Close B2 files after reading.
+* Fix `load_solps_from_balance()` failing if the file has EIRENE fluxes but no B2 fluxes.
+* Fix neutral temperature in `load_solps_from_balance()` not being converted from J to eV.
+* Support B2 particle fluxes stored with two direction axes in rectangular grid output of recent SOLPS-ITER versions.
+* Fix double counting of the drift flux in `load_solps_from_balance()` if the total flux is not available.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------

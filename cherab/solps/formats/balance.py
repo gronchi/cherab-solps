@@ -24,7 +24,7 @@ from scipy import constants
 from cherab.core.atomic.elements import lookup_isotope
 
 from cherab.solps.mesh_geometry import SOLPSMesh
-from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity
+from cherab.solps.solps_plasma import SOLPSSimulation, prefer_element, eirene_flux_to_velocity, b2_flux_to_velocity, split_b2_flux
 
 
 def load_solps_from_balance(balance_filename):
@@ -88,15 +88,21 @@ def load_solps_from_balance(balance_filename):
         if 'fna_tot' in fhandle.variables:
             fna = fhandle.variables['fna_tot'].data.copy()
             # Obtaining velocity from B2 flux
-            sim.velocities_cylindrical = b2_flux_to_velocity(sim, fna[:, 0], fna[:, 1], parallel_velocity)
+            poloidal_flux, radial_flux = split_b2_flux(fna, ns, ny, nx)
+            sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)
         else:  # trying to obtain particle flux from components
+            # fna_pschused is an alternative form of the diamagnetic flux, not a part of the total flux
+            excluded = {'fna_pschused'}
+            if 'fna_drift' in fhandle.variables:
+                excluded |= {'fna_ecrb', 'fna_dia'}  # fna_drift is the sum of these two
             fna = 0
             for key in fhandle.variables.keys():
-                if 'fna_' in key:
+                if 'fna_' in key and key not in excluded:
                     fna += fhandle.variables[key].data.copy()
             if np.any(fna != 0):
                 # Obtaining velocity from B2 flux
-                sim.velocities_cylindrical = b2_flux_to_velocity(sim, fna[:, 0], fna[:, 1], parallel_velocity)
+                poloidal_flux, radial_flux = split_b2_flux(fna, ns, ny, nx)
+                sim.velocities_cylindrical = b2_flux_to_velocity(sim, poloidal_flux, radial_flux, parallel_velocity)
 
         # Obtaining additional data from EIRENE and replacing data for neutrals
         if 'dab2' in fhandle.variables:
@@ -121,13 +127,13 @@ def load_solps_from_balance(balance_filename):
                         sim.velocities_cylindrical = sim.velocities_cylindrical  # Updating sim.velocities
                     else:
                         # No 'fna_*' keys in balance.nc and b2 species velocities are not set
-                        velocities_cylindrical = np.zeros((len(sim.species_list, 3, ny, nx)))
+                        velocities_cylindrical = np.zeros((len(sim.species_list), 3, ny, nx))
                         velocities_cylindrical[neutral_indx] = neutral_velocities
                         sim.velocities_cylindrical = velocities_cylindrical
 
             # Obtaining neutral temperatures
             if 'tab2' in fhandle.variables:
-                sim.neutral_temperature = fhandle.variables['tab2'].data.copy()[:, :ny, :nx]
+                sim.neutral_temperature = fhandle.variables['tab2'].data.copy()[:, :ny, :nx] / el_charge
 
             # Calculate the total radiated power
             b2_ploss = 0
