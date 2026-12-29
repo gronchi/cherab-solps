@@ -7,6 +7,7 @@ from scipy.constants import elementary_charge
 from scipy.io import netcdf_file
 
 from cherab.solps import load_solps_from_balance, load_solps_from_raw_output
+from cherab.solps.solps_plasma import eirene_flux_to_velocity
 from cherab.solps.tests.test_mesh import create_test_mesh
 
 
@@ -94,10 +95,14 @@ class TestFormats(unittest.TestCase):
     def test_balance_neutral_flux_without_b2_flux(self):
         """EIRENE fluxes must be loaded from balance.nc that has no B2 fluxes."""
         shape = (1, self.mesh.ny, self.mesh.nx)
-        sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=np.full(shape, 2.e20), rfluxa=np.full(shape, 1.e20))
+        poloidal_flux, radial_flux = np.full(shape, 2.e20), np.full(shape, 1.e20)
+        with self.assertWarnsRegex(RuntimeWarning, 'velocities of ions are not available'):
+            sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=poloidal_flux, rfluxa=radial_flux)
         self.assertEqual(sim.velocities_cylindrical.shape, (2, 3, self.mesh.ny, self.mesh.nx))
-        poloidal_velocity = 200. * self.mesh.poloidal_basis_vector + 100. * self.mesh.radial_basis_vector
-        np.testing.assert_allclose(sim.velocities_cylindrical[0, [0, 2]], poloidal_velocity)
+        # only loading is tested here, the direction of the velocity depends on eirene_flux_to_velocity()
+        expected = eirene_flux_to_velocity(sim, poloidal_flux, radial_flux, np.full(shape, 1.e3))
+        self.assertTrue(np.all(np.any(expected[0, [0, 2]] != 0, axis=0)))
+        np.testing.assert_allclose(sim.velocities_cylindrical[0], expected[0])
         np.testing.assert_array_equal(sim.velocities_cylindrical[1], 0)
 
     def test_balance_neutral_temperature(self):

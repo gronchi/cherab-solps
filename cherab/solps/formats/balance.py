@@ -17,6 +17,8 @@
 # See the Licence for the specific language governing permissions and limitations
 # under the Licence.
 
+import warnings
+
 import numpy as np
 from scipy.io import netcdf
 from scipy import constants
@@ -130,6 +132,7 @@ def load_solps_from_balance(balance_filename):
                         velocities_cylindrical = np.zeros((len(sim.species_list), 3, ny, nx))
                         velocities_cylindrical[neutral_indx] = neutral_velocities
                         sim.velocities_cylindrical = velocities_cylindrical
+                        warnings.warn('No particle flux in balance.nc. The velocities of ions are not available.', RuntimeWarning)
 
             # Obtaining neutral temperatures
             if 'tab2' in fhandle.variables:
