@@ -98,7 +98,10 @@ class TestFormats(unittest.TestCase):
         shape = (1, self.mesh.ny, self.mesh.nx)
         sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=np.full(shape, 2.e20), rfluxa=np.full(shape, 1.e20))
         self.assertEqual(sim.velocities_cylindrical.shape, (2, 3, self.mesh.ny, self.mesh.nx))
-        poloidal_velocity = 200. * self.mesh.poloidal_basis_vector + 100. * self.mesh.radial_basis_vector
+        # the radial flux is perpendicular to the poloidal direction, rotated by 90 degrees counterclockwise
+        poloidal_vector = self.mesh.poloidal_basis_vector
+        radial_vector = np.array([-poloidal_vector[1], poloidal_vector[0]])
+        poloidal_velocity = 200. * poloidal_vector + 100. * radial_vector
         np.testing.assert_allclose(sim.velocities_cylindrical[0, [0, 2]], poloidal_velocity)
         np.testing.assert_array_equal(sim.velocities_cylindrical[1], 0)
 
