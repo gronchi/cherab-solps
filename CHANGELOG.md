@@ -18,6 +18,9 @@ Release 1.4.0rc1 (unreleased)
 * Fix neutral temperature in `load_solps_from_balance()` not being converted from J to eV.
 * Support B2 particle fluxes stored with two direction axes in rectangular grid output of recent SOLPS-ITER versions.
 * Fix double counting of the drift flux in `load_solps_from_balance()` if the total flux is not available.
+* Load `total_radiation` from raw files of B2 stand-alone simulations.
+* Fix `total_radiation` in `load_solps_from_balance()`: subtract the ionisation energy instead of adding it, count the ion source only, and do not estimate the radiation of impurities.
+* Use separate radiation terms in `load_solps_from_balance()` if they are available.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------

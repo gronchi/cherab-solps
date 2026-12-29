@@ -180,15 +180,6 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
             ta[:, i, j] = eirene.ta[:, i, j]
         sim.neutral_temperature = ta / elementary_charge
 
-        # Obtaining total radiation
-        if have_b2plasmf and eirene.eradt is not None:
-            line_radiation = plasma_solution_dict['rqrad'].sum(0)
-            bremsstrahlung = plasma_solution_dict['rqbrm'].sum(0)
-            eradt_raw_data = eirene.eradt.sum(0)
-            total_radiation = line_radiation + bremsstrahlung
-            total_radiation[1:-1, 1:-1] -= eradt_raw_data
-            sim.total_radiation = total_radiation / mesh.vol
-
         # Obtaining molecular and total H-alpha radiation
         if len(hydrogen_neutrals) and (eirene.emism is not None or eirene.emist is not None):
             atomic_data = atomic_data or OpenADAS()
@@ -212,6 +203,19 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
                 sim.halpha_total_radiation = effective_energy * halpha_total_radiation
 
         sim.eirene_simulation = eirene
+
+    # Obtaining total radiation
+    if have_b2plasmf and {'rqrad', 'rqbrm'} <= plasma_solution_dict.keys():
+        line_radiation = plasma_solution_dict['rqrad'].sum(0)
+        bremsstrahlung = plasma_solution_dict['rqbrm'].sum(0)
+        total_radiation = line_radiation + bremsstrahlung
+        if not b2_standalone:
+            if eirene.eradt is not None:
+                total_radiation[1:-1, 1:-1] -= eirene.eradt.sum(0)  # negative in EIRENE (energy sink)
+            else:
+                print("Warning! No radiation data available in EIRENE output file.",
+                      "The total_radiation does not include the radiation of neutrals.")
+        sim.total_radiation = total_radiation / mesh.vol
 
     return sim
 
