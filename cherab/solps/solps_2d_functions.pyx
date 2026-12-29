@@ -29,14 +29,38 @@ from cherab.core.math.function cimport Function2D, VectorFunction2D
 cimport cython
 
 
+def _check_triangle_map(triangle_to_grid_map, triangles):
+    """
+    Checks that the map has a pair of grid indices for each triangle.
+    The interpolators do not check array bounds during evaluation.
+    """
+    if triangle_to_grid_map.shape != (len(triangles), 2):
+        raise ValueError('Shape of triangle_to_grid_map array must be {}, but it is {}.'.format((len(triangles), 2),
+                                                                                                triangle_to_grid_map.shape))
+
+
+def _check_grid_shape(name, data, leading_shape, triangle_to_grid_map):
+    """
+    Checks that the data array covers all grid cells used by the triangular mesh.
+    The interpolators do not check array bounds during evaluation.
+    """
+    if data.ndim != len(leading_shape) + 2 or data.shape[:-2] != leading_shape:
+        raise ValueError('Shape of {} array must be {}, but it is {}.'.format(name, leading_shape + ('ny', 'nx'), data.shape))
+
+    if len(triangle_to_grid_map) and (np.any(triangle_to_grid_map.min(0) < 0) or
+                                      np.any(triangle_to_grid_map.max(0) >= data.shape[-2:])):
+        raise ValueError('Shape of {} array: {} does not cover the grid cells in triangle_to_grid_map.'.format(name, data.shape))
+
+
 cdef class SOLPSFunction2D(Function2D):
 
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_data not None):
 
         # use numpy arrays to store data internally
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
-        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32)
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
+        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
+        _check_triangle_map(triangle_to_grid_map, triangles)
 
         # Attention!!! Do not copy grid_data! Attribute self._grid_data must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.
@@ -45,7 +69,8 @@ cdef class SOLPSFunction2D(Function2D):
         self._kdtree = MeshKDTree2D(vertex_coords, triangles)
 
         # populate internal attributes
-        self._grid_data = grid_data
+        self._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+        _check_grid_shape('grid_data', self._grid_data, (), triangle_to_grid_map)
         self._triangle_to_grid_map = triangle_to_grid_map
 
         self._grid_data_mv = self._grid_data
@@ -90,7 +115,8 @@ cdef class SOLPSFunction2D(Function2D):
         if grid_data is None:
             m._grid_data = instance._grid_data
         else:
-            m._grid_data = grid_data
+            m._grid_data = np.ascontiguousarray(grid_data, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+            _check_grid_shape('grid_data', m._grid_data, (), m._triangle_to_grid_map)
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_data_mv = m._grid_data
@@ -119,9 +145,10 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
     def __init__(self, object vertex_coords not None, object triangles not None, object triangle_to_grid_map not None, object grid_vectors not None):
 
         # use numpy arrays to store data internally
-        vertex_coords = np.array(vertex_coords, dtype=np.float64)
-        triangles = np.array(triangles, dtype=np.int32)
-        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32)
+        vertex_coords = np.array(vertex_coords, dtype=np.float64, order='C')
+        triangles = np.array(triangles, dtype=np.int32, order='C')
+        triangle_to_grid_map = np.array(triangle_to_grid_map, dtype=np.int32, order='C')
+        _check_triangle_map(triangle_to_grid_map, triangles)
 
         # Attention!!! Do not copy grid_vectors! Attribute self._grid_vectors must point to the original data array,
         # so as not to re-initialize the interpolator if the user changes data values.
@@ -130,7 +157,8 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         self._kdtree = MeshKDTree2D(vertex_coords, triangles)
 
         # populate internal attributes
-        self._grid_vectors = grid_vectors
+        self._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+        _check_grid_shape('grid_vectors', self._grid_vectors, (3,), triangle_to_grid_map)
         self._triangle_to_grid_map = triangle_to_grid_map
         self._grid_vectors_mv = self._grid_vectors
         self._triangle_to_grid_map_mv = self._triangle_to_grid_map
@@ -174,7 +202,8 @@ cdef class SOLPSVectorFunction2D(VectorFunction2D):
         if grid_vectors is None:
             m._grid_vectors = instance._grid_vectors
         else:
-            m._grid_vectors = grid_vectors
+            m._grid_vectors = np.ascontiguousarray(grid_vectors, dtype=np.float64)  # does not copy C-contiguous float64 arrays
+            _check_grid_shape('grid_vectors', m._grid_vectors, (3,), m._triangle_to_grid_map)
 
         m._triangle_to_grid_map_mv = m._triangle_to_grid_map
         m._grid_vectors_mv = m._grid_vectors

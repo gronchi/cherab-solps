@@ -9,6 +9,11 @@ Release 1.4.0rc1 (unreleased)
 * Preserve array-like simulation inputs and shared float64 data under NumPy 2.
 * Fix species velocities calculated from B2 fluxes in `b2_flux_to_velocity()`: wrong upstream density for the radial flux, halved velocity in the poloidal plane and again at the grid edges, and mixing of the poloidal and radial components in non-orthogonal cells.
 * Fix direction of the radial velocity of neutral atoms in `eirene_flux_to_velocity()` in non-orthogonal cells.
+* Accept Fortran-ordered, non-contiguous and read-only arrays in `SOLPSSimulation`, `SOLPSFunction2D` and `SOLPSVectorFunction2D`.
+* Check shapes of the data arrays and of `triangle_to_grid_map` in `SOLPSFunction2D` and `SOLPSVectorFunction2D` to prevent reading outside of the array.
+* Fix error message for wrong shape of `neighbiy` and division by zero in the cells with collinear basis vectors in `SOLPSMesh`.
+* Set toroidal velocity to zero instead of infinity in the cells without toroidal magnetic field.
+* Close B2 files after reading.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------
