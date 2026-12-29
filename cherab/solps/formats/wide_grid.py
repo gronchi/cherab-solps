@@ -472,7 +472,8 @@ def _set_magnetic_and_b2_velocity(sim, geo, fields, charges, mode):
     """
     mesh = sim.mesh
     ncv, nfc, ns = mesh.ncv, mesh.nfc, len(charges)
-    sim.velocity_reconstruction = {'b2_species': 'not_available', 'electrons': 'not_available'}
+    sim.velocity_reconstruction = {'b2_species': 'not_available', 'electrons': 'not_available',
+                                   'unavailable_species': list(range(ns))}
     if 'cvbb' not in geo or 'cveb' not in geo:
         warnings.warn('Wide Grid has no cvBb/cvEb; magnetic field and velocities are unset.', RuntimeWarning)
         return
@@ -509,6 +510,10 @@ def _set_magnetic_and_b2_velocity(sim, geo, fields, charges, mode):
                 'fna or native face interpolation weights are unavailable.',
                 RuntimeWarning,
             )
+        sim.velocity_reconstruction['unavailable_species'] = []
+    else:
+        warnings.warn('No parallel velocity (ua) in the B2.5 data. The velocities of ions are not available.',
+                      RuntimeWarning)
     # Electron parallel velocity is not generally saved in b2fstate/balance.
     # Only reconstruct it when directly available; do not assume ion flow.
     if 'ue' in fields:
@@ -606,6 +611,9 @@ def _set_kinetic_neutrals(sim, neutral, density, temperature, poloidal_flux, rad
         np.zeros(shape) if radial_flux is None else radial_flux,
         toroidal=toroidal_flux,
     )
+    sim.velocity_reconstruction['unavailable_species'] = [
+        i for i in sim.velocity_reconstruction['unavailable_species'] if i not in neutral
+    ]
     sim.velocity_reconstruction['eirene_neutrals'] = (
         'three_flux_moments'
         if complete_poloidal and toroidal_flux is not None
@@ -648,6 +656,8 @@ def load_wide_grid_from_balance(
 
     NetCDF arrays have the inverse dimension order of the Fortran records.
     Only axisymmetric geometries are supported (as in legacy balance loading).
+    The standard balance.nc does not contain the symmetry flag isymm. It is taken
+    from b2fgmtry, and the geometry is assumed axisymmetric if this file is not found.
     The balance file does not contain the raw fort.44 species labels or the
     complete neutral radiation data; the standard B2 neutral order is assumed.
 
@@ -695,6 +705,10 @@ def load_wide_grid_from_balance(
             mesh_file_path = candidate
     if mesh_file_path is not None:
         external = read_blocks(mesh_file_path, _GEOMETRY)
+        external_dims = grid_dimensions(external)
+        for k, n in {'nci': nci, 'ncv': ncv, 'nfc': nfc, 'nvx': nvx}.items():
+            if external_dims[k] != n:
+                raise ValueError('WG balance and b2fgmtry do not match: {}'.format(k))
         for k in (
             'cvfcp',
             'cvfc',
@@ -721,6 +735,8 @@ def load_wide_grid_from_balance(
         for k in FACE_FIELDS | {'fcvol'}:
             if k in external:
                 geo[k] = external[k]
+        if 'isymm' in external and geo['isymm'][0] == 1:  # a flag saved in balance.nc is also checked
+            geo['isymm'] = external['isymm']
     mesh = _mesh_from_blocks(geo, density_style)
     am = read('am').reshape(ns)
     charges = read('za').reshape(ns)

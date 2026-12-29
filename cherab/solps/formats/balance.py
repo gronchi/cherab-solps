@@ -20,7 +20,7 @@
 import warnings
 
 import numpy as np
-from scipy.io import netcdf
+from scipy.io import netcdf_file
 from scipy import constants
 
 from cherab.core.atomic.elements import lookup_isotope
@@ -75,7 +75,7 @@ def load_solps_from_balance(balance_filename, *, mesh_file_path=None, wide_grid_
     el_charge = constants.elementary_charge
 
     # Open the file
-    with netcdf.netcdf_file(balance_filename, 'r', mmap=False) as fhandle:
+    with netcdf_file(balance_filename, 'r', mmap=False) as fhandle:
 
         if 'cvvxp' in {k.lower() for k in fhandle.variables} and 'nci' in {k.lower() for k in fhandle.dimensions}:
             return load_wide_grid_from_balance(fhandle, mesh_file_path, wide_grid_face_density,
@@ -183,6 +183,9 @@ def load_solps_from_balance(balance_filename, *, mesh_file_path=None, wide_grid_
                         velocities_cylindrical = np.zeros((len(sim.species_list), 3, ny, nx))
                         velocities_cylindrical[neutral_indx] = neutral_velocities
                         sim.velocities_cylindrical = velocities_cylindrical
+                        sim.velocity_reconstruction = {'unavailable_species': [i for i in range(len(sim.species_list))
+                                                                               if i not in neutral_indx]}
+                        warnings.warn('No particle flux in balance.nc. The velocities of ions are not available.', RuntimeWarning)
 
             # Obtaining neutral temperatures
             if 'tab2' in fhandle.variables:

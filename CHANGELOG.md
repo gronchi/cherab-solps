@@ -23,6 +23,7 @@ Release 1.4.0rc1 (unreleased)
 * Use separate radiation terms in `load_solps_from_balance()` if they are available.
 * Support SOLPS-ITER Wide Grid (unstructured) simulations in `load_solps_from_raw_output()` and `load_solps_from_balance()`. Add `WideGridMesh`, `plot_polygon_mesh()` and `load_wide_grid_mesh()`.
 * Search for `b2fgmtry` in `../baserun` if it is not in the simulation directory.
+* Warn if the velocities of ions are not available when EIRENE provides the velocities of neutrals.
 
 Release 1.3.0 (9 Sep 2025)
 -------------------

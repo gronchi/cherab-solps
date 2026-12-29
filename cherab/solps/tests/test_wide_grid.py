@@ -1,4 +1,6 @@
 """Wide Grid tests; no external data or ADAS installation needed."""
+import contextlib
+import io
 import pickle
 import tempfile
 import unittest
@@ -102,6 +104,18 @@ def _background(path):
     return lines
 
 
+def _write_fort44(path):
+    fields={'dab2':[11.,22.,33.,999.], 'tab2':elementary_charge*np.array([.1,.2,.3,999.]),
+            'dmb2':[1.,2.,3.,999.],'tmb2':elementary_charge*np.array([.5,.6,.7,999.]),
+            'pfluxa':[4.,5.,6.,999.], 'rfluxa':[7.,8.,9.,999.], 'emiss':[10.,20.,30.,999.],
+            'emissmol':[1.,2.,3.,999.], 'eneutrad':[-1.,-2.,-3.,999.]}
+    with (path/'fort.44').open('w') as f:
+        f.write('4 20260128 version\n1 1 0 1\nD\nD2\n')
+        for k,v in fields.items():
+            f.write('*eirene data field {} with size {}\n{}\n'.format(k,len(v),' '.join(str(x) for x in v)))
+        f.write('77 6 6\n')  # unlabelled wall dimensions after a data block
+
+
 class TestWideGrid(unittest.TestCase):
     """
     Test Wide Grid mesh, loading of Wide Grid simulations and velocity reconstruction.
@@ -151,15 +165,7 @@ class TestWideGrid(unittest.TestCase):
 
     def test_kinetic_neutrals(self):
         path,*_= create_wide_grid_files(self.create_directory())
-        with (path/'fort.44').open('w') as f:
-            f.write('4 20260128 version\n1 1 0 1\nD\nD2\n')
-            fields={'dab2':[11.,22.,33.,999.], 'tab2':elementary_charge*np.array([.1,.2,.3,999.]),
-                    'dmb2':[1.,2.,3.,999.],'tmb2':elementary_charge*np.array([.5,.6,.7,999.]),
-                    'pfluxa':[4.,5.,6.,999.], 'rfluxa':[7.,8.,9.,999.], 'emiss':[10.,20.,30.,999.],
-                    'emissmol':[1.,2.,3.,999.], 'eneutrad':[-1.,-2.,-3.,999.]}
-            for k,v in fields.items():
-                f.write('*eirene data field {} with size {}\n{}\n'.format(k,len(v),' '.join(str(x) for x in v)))
-            f.write('77 6 6\n')  # unlabelled wall dimensions after a data block
+        _write_fort44(path)
         with self.assertWarns(RuntimeWarning): s=load_solps_from_raw_output(str(path),atomic_data=AtomicDataForTest())
         np.testing.assert_allclose(s.species_density[0],[11,22,33])
         np.testing.assert_allclose(s.neutral_temperature,[[.1,.2,.3]])
@@ -183,6 +189,32 @@ class TestWideGrid(unittest.TestCase):
         np.testing.assert_allclose(s.total_radiation*s.mesh.vol,[4.,7.,10.])
         assert np.all(s.halpha_total_radiation>s.halpha_mol_radiation)
         assert pickle.loads(pickle.dumps(s)).eirene_simulation.nci==3
+
+    def test_missing_ion_velocity(self):
+        """Ions without velocity data must not be reported as ions at rest."""
+        path,_,state,*_= create_wide_grid_files(self.create_directory())
+        del state['ua']
+        _write_blocks(path/'b2fstate',state)
+        _write_fort44(path)
+        with self.assertWarnsRegex(RuntimeWarning, 'velocities of ions are not available'):
+            sim=load_solps_from_raw_output(str(path),atomic_data=AtomicDataForTest())
+        assert np.any(sim.velocities_cylindrical[0]) and not np.any(sim.velocities_cylindrical[1])
+        assert sim.velocity_reconstruction['unavailable_species']==[1]
+
+        def plasma_output(sim):
+            output=io.StringIO()
+            with contextlib.redirect_stdout(output):
+                sim.create_plasma()
+            return output.getvalue()
+
+        message="No velocity data available for species deuterium 1+"
+        assert message in plasma_output(sim)
+        assert message in plasma_output(pickle.loads(pickle.dumps(sim)))
+        # no warning after the velocity is assigned
+        velocities=sim.velocities_cylindrical.copy()
+        velocities[1]=100.
+        sim.velocities_cylindrical=velocities
+        assert message not in plasma_output(sim)
 
     def test_native_balance(self):
         for with_face_geometry in [False,True]:
@@ -260,6 +292,14 @@ class TestWideGrid(unittest.TestCase):
                         direct = load_solps_from_balance(str(file))
                     np.testing.assert_allclose(direct.total_radiation*direct.mesh.vol, 5.)
                     assert pickle.loads(pickle.dumps(direct)).balance_metadata == direct.balance_metadata
+                    # balance.nc has no symmetry flag, it must be checked in b2fgmtry
+                    _write_blocks(path/'b2fgmtry',{**geo,'isymm':[0]})
+                    with self.assertRaisesRegex(NotImplementedError, 'axisymmetric'):
+                        load_solps_from_balance(str(file))
+                    counts='nCi,nCg,nCv,nFc,nVx,nFs,nFt'
+                    _write_blocks(path/'b2fgmtry',{**geo,counts:[nci,1,ncv,nfc+1,nvx,0,0]})
+                    with self.assertRaisesRegex(ValueError, 'do not match: nfc'):
+                        load_solps_from_balance(str(file))
                     geo['fcQalf'][0,0]*=-1
                     _write_blocks(path/'b2fgmtry',geo)
                     with self.assertRaisesRegex(ValueError, 'do not match'):

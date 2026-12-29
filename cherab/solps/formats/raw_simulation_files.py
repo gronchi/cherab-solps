@@ -84,6 +84,11 @@ def load_solps_from_raw_output(simulation_path='', debug=False, mesh_file_path=N
         particle flux and ua. 'bulk' uses ua and selected face drift speeds.
         'eirene' reads the signed ion background from a matching fort.31.
         Electrons and kinetic neutrals retain their separate treatments.
+        The 'transport' velocity includes every contribution to the particle flux,
+        e.g. anomalous diffusion, and can include numerical corrections of the flux.
+        The 'bulk' velocity contains only the parallel velocity and the selected drifts.
+        Neither is always the velocity that determines the Doppler shift, so compare
+        the modes before using them in spectroscopy.
     :param tuple bulk_drifts: In bulk mode select 'vaecrb' (ExB) and/or
         'wadia' (diamagnetic). None selects both. Use () for parallel only.
     :param ndarray bulk_perpendicular_velocity: Optional additional velocity

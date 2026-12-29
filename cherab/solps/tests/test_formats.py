@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import tempfile
 import unittest
@@ -96,7 +98,8 @@ class TestFormats(unittest.TestCase):
     def test_balance_neutral_flux_without_b2_flux(self):
         """EIRENE fluxes must be loaded from balance.nc that has no B2 fluxes."""
         shape = (1, self.mesh.ny, self.mesh.nx)
-        sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=np.full(shape, 2.e20), rfluxa=np.full(shape, 1.e20))
+        with self.assertWarnsRegex(RuntimeWarning, 'velocities of ions are not available'):
+            sim = load_balance(self.mesh, dab2=np.full(shape, 1.e18), pfluxa=np.full(shape, 2.e20), rfluxa=np.full(shape, 1.e20))
         self.assertEqual(sim.velocities_cylindrical.shape, (2, 3, self.mesh.ny, self.mesh.nx))
         # the radial flux is perpendicular to the poloidal direction, rotated by 90 degrees counterclockwise
         poloidal_vector = self.mesh.poloidal_basis_vector
@@ -104,6 +107,12 @@ class TestFormats(unittest.TestCase):
         poloidal_velocity = 200. * poloidal_vector + 100. * radial_vector
         np.testing.assert_allclose(sim.velocities_cylindrical[0, [0, 2]], poloidal_velocity)
         np.testing.assert_array_equal(sim.velocities_cylindrical[1], 0)
+        # zero velocity of ions must be reported as missing data
+        self.assertEqual(sim.velocity_reconstruction['unavailable_species'], [1])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            sim.create_plasma()
+        self.assertIn("No velocity data available for species deuterium 1+", output.getvalue())
 
     def test_balance_neutral_temperature(self):
         """Neutral temperature must be converted from J to eV."""

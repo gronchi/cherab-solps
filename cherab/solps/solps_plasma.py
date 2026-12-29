@@ -811,6 +811,13 @@ class SOLPSSimulation:
 
         if self.velocities_cartesian is None:
             print('Warning! No species velocities data available for this simulation.')
+        else:
+            # Velocities assigned by the user after loading are not reported
+            unavailable = ['{} {}+'.format(*self.species_list[i]) for i in getattr(self, 'velocity_reconstruction', {}).get('unavailable_species', ())
+                           if not np.any(self.velocities_cylindrical[i])]
+            if unavailable:
+                print('Warning! No velocity data available for species {}. '
+                      'Their velocities are set to zero.'.format(', '.join(unavailable)))
 
         if self.neutral_temperature_f3d is None:
             print('Warning! No neutral atom temperature data available for this simulation.')
